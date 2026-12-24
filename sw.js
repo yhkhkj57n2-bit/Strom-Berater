@@ -1,6 +1,6 @@
 // Speichert den letzten Stand auf dem Gerät, damit die App auch ohne Internet öffnet. Mit Internet gewinnt immer die neueste Fassung.
-const LAGER = "strom-berater-1";
-const DATEIEN = ["./", "stil.css", "app.js", "rechnen.js", "angaben.js", "manifest.webmanifest", "daten/preise.json", "daten/archiv.json",
+const LAGER = "strom-berater-2";
+const DATEIEN = ["./", "stil.css", "app.js", "rechnen.js", "angaben.js", "netzbetreiber.js", "manifest.webmanifest", "daten/preise.json", "daten/archiv.json",
   "schrift/red-hat-text-latin-wght-normal.woff2", "schrift/red-hat-display-latin-wght-normal.woff2", "symbole/symbol-192.png"];
 
 self.addEventListener("install", (ev) => { self.skipWaiting(); ev.waitUntil(caches.open(LAGER).then((c) => c.addAll(DATEIEN))); });

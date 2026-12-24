@@ -1,5 +1,6 @@
 import * as R from "./rechnen.js";
-import { TEILE, AUTOS, GRENZE, pruefeAngaben } from "./angaben.js";
+import { TEILE, AUTOS, GRENZE, pruefeAngaben, netzUmziehen } from "./angaben.js";
+import { NETZBETREIBER, NETZ_STAND } from "./netzbetreiber.js";
 
 const $ = (s, w = document) => w.querySelector(s), $$ = (s, w = document) => [...w.querySelectorAll(s)];
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -14,7 +15,7 @@ let Z = { ts: 0, werte: {}, fahrt: { soc: 50, km: 200, tag: "", zeit: "08:00", s
 try { const x = JSON.parse(localStorage.getItem(PLATZ)); if (x?.werte) Z = { ...Z, ...x, fahrt: { ...Z.fahrt, ...x.fahrt } }; } catch {}
 // Frühere Fassungen kannten nur eine Fahrt (Z.fahrt). Akkustand und Ladeart stehen weiter dort, die Fahrten in Z.fahrten.
 const umziehen = () => { if (!Array.isArray(Z.fahrten)) Z.fahrten = [{ km: Z.fahrt.km, tag: Z.fahrt.tag, zeit: Z.fahrt.zeit || "08:00", ende: "18:00", strecke: Z.fahrt.strecke || "gemischt" }]; };
-umziehen();
+umziehen(); Z.werte = netzUmziehen(Z.werte);
 function speichern() {
   Z.ts = Date.now();
   try { localStorage.setItem(PLATZ, JSON.stringify(Z)); } catch {}
@@ -26,7 +27,7 @@ let D, S, N, ARCHIV = null, jetztI, jetztSek, alt = false, neuer = false, wahlH 
 const gemerkt = new Map();
 const E = () => R.mitBeispiel(Z.werte);
 function preis(geraet = "", reihe = "boerse") {
-  const e = E(), k = geraet + reihe + JSON.stringify([e.gemeinde, e.aufschlag, e.netzAP, e.modul, e.netzNT, e.netzHT, e.fenster, e.quartale, e.zaehlerAuto]);
+  const e = E(), k = geraet + reihe + JSON.stringify([e.gemeinde, e.aufschlag, e.netzListe, e.netzAP, e.modul, e.netzNT, e.netzHT, e.fenster, e.quartale, e.zaehlerAuto]);
   if (!gemerkt.has(k)) { if (gemerkt.size > 30) gemerkt.clear(); gemerkt.set(k, R.preisreihe(e, S, D[reihe], geraet)); }
   return gemerkt.get(k);
 }
@@ -90,7 +91,7 @@ function seitePreise() {
   <div class="legende"><span>${WORT.map((w, i) => `<i style="background:${FARBE[i]};border-radius:3px;margin-right:6px"></i>${w}&ensp;`).join("")}</span><span id="blass"></span></div></div>
   <div><h2 id="teileTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="teileText"></p><dl class="teile eng" id="teile"></dl></div></section>
   <section class="innen"><details><summary><b>Alle Werte des Tages</b></summary><div class="scroll" id="tabelle"></div></details></section>
-  <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0). Wetter: Deutscher Wetterdienst über Bright Sky. Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
+  <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0). Wetter: Deutscher Wetterdienst über Bright Sky. Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung dynamic_energy_fees (MIT-Lizenz). Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
   const male = () => tagBild(p, h, st);
   seite.onclick = (ev) => { const z = ev.target.closest("[data-h]"), r = ev.target.closest(".reihe"); if (!r) return; wahlH = z ? +z.dataset.h : +r.dataset.tag + (wahlH % 24); male(); };
   $("#tagBild").onkeydown = (ev) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[ev.key]; if (d) { ev.preventDefault(); wahlH = Math.max(0, Math.min(h.length - 1, wahlH + d)); male(); } };
@@ -127,7 +128,7 @@ function tagBild(p, h, st) {
   const L2 = [["Börsenpreis" + (pr ? " (Prognose)" : ""), "boerse"], ["Aufschlag des Anbieters", "aufschlag"], ["Netzentgelt" + (stufe ? `, ${stufe}` : ""), "netz"], ["Konzessionsabgabe", "konzession"], ["Umlagen", "umlagen"], ["Stromsteuer", "steuer"], ["Mehrwertsteuer", "mwst"]].map(([n, k]) => [n, m(k)]), g = Math.max(...L2.map((x) => x[1]), 1);
   $("#teileTitel").textContent = `Woraus die ${ct(m("summe"))} bestehen`;
   $("#teileText").textContent = `${tag}, ${S[i].h} bis ${S[i].h + 1} Uhr, in ct/kWh`;
-  $("#teile").innerHTML = L2.map(([n, x]) => `<div><dt>${esc(n)}</dt><dd>${nf(x, 2)}</dd><i style="width:${Math.max(0, (x / g) * 100)}%"></i></div>`).join("") + `<div class="summe"><dt>Endpreis</dt><dd>${nf(m("summe"), 2)}</dd></div>${e.modul === "1" || e.modul === "3" ? `<div><dt class="leise">Modul 1 bringt zusätzlich etwa ${nf(R.modul1Jahr(e), 0)} € im Jahr, unabhängig von der Uhrzeit.</dt></div>` : ""}`;
+  $("#teile").innerHTML = L2.map(([n, x]) => `<div><dt>${esc(n)}</dt><dd>${nf(x, 2)}</dd><i style="width:${Math.max(0, (x / g) * 100)}%"></i></div>`).join("") + `<div class="summe"><dt>Endpreis</dt><dd>${nf(m("summe"), 2)}</dd></div>${e.modul === "1" || e.modul === "3" ? `<div><dt class="leise">Modul 1 bringt zusätzlich etwa ${nf(R.modul1Jahr(e, S[i].jahr), 0)} € im Jahr, unabhängig von der Uhrzeit.</dt></div>` : ""}`;
 }
 const temp = () => D.temp[R.REGION(Z.werte.plz)];
 /* ---------- Seite Auto ---------- */
@@ -366,10 +367,27 @@ function feldHtml(f) {
     return `<div class="feld" ${zu}><label for="${id}">${esc(f.name)}</label><span class="${f.einheit ? "mitein" : ""}"><input id="${id}" type="text" inputmode="${f.typ === "zahl" ? "decimal" : f.art ?? "text"}" ${f.max ? `maxlength="${f.max}"` : ""} autocomplete="off" placeholder="${esc(ph)}" value="${esc(u ? "" : f.typ === "zahl" ? roh(v) : v)}">${f.einheit ? `<em>${f.einheit}</em>` : ""}</span>${f.unbekannt ? `<button type="button" class="weiss" data-weiss="${f.id}" aria-pressed="${u}">${u ? "Doch selbst eintragen" : "Weiß ich nicht"}</button>` : ""}<p class="hilfe" role="alert" id="${id}-f" hidden></p>${h}</div>`;
   }
   if (f.typ === "auto") return `<div class="feld" ${zu}><label for="${id}">${esc(f.name)}</label><select id="${id}"><option value="">Bitte wählen</option>${AUTOS.map((a) => `<option ${v === a[0] ? "selected" : ""}>${esc(a[0])}</option>`).join("")}<option value="anderes" ${v === "anderes" ? "selected" : ""}>Anderes Auto</option><option value="keins" ${v === "keins" ? "selected" : ""}>Ich habe kein Elektroauto</option></select></div>`;
+  if (f.typ === "netz") { const o = (x, n) => `<option value="${x}" ${v === x ? "selected" : ""}>${esc(n)}</option>`, gruppe = (g) => Object.entries(NETZBETREIBER).filter(([, x]) => x.g === g).map(([k, x]) => o(k, x.n)).join("");
+    return `<div class="feld" ${zu}><label for="${id}">${esc(f.name)}</label><select id="${id}"><option value="">Bitte wählen</option>${o("?", "Weiß ich nicht")}${o("anderer", "Nicht in der Liste")}<optgroup label="Regionen">${gruppe("r")}</optgroup><optgroup label="Städte">${gruppe("s")}</optgroup></select><p class="hilfe" id="netzMeldung" role="status">${netzMeldung()}</p>${h}<p class="hilfe">Nachschauen kannst du mit deiner Adresse auf <a href="https://www.vnbdigital.de" target="_blank" rel="noopener noreferrer">vnbdigital.de</a>, der Seite der Netzbetreiber.</p></div>`; }
+  if (f.typ === "netzinfo") return `<div class="feld" ${zu}>${netzTabelle()}</div>`;
   if (f.typ === "zeiten") return `<fieldset class="feld" ${zu}><legend>${esc(f.name)}</legend><div class="nebenein">${f.ids.map((k, j) => `<label for="f-${k}" class="klein">${j ? "bis" : "von"}<input id="f-${k}" data-wert="${k}" type="time" step="900" value="${esc(w[k] ?? R.BEISPIEL[k])}"></label>`).join("")}</div>${h}</fieldset>`;
   if (f.typ === "quartale") return `<fieldset class="feld" ${zu}><legend>${esc(f.name)}</legend><div class="nebenein drei">${[1, 2, 3, 4].map((q) => `<label class="haken"><input type="checkbox" id="f-q${q}" data-q="${q}" ${(w.quartale ?? b).includes(q) ? "checked" : ""}>${["Jan–Mrz", "Apr–Jun", "Jul–Sep", "Okt–Dez"][q - 1]}</label>`).join("")}</div></fieldset>`;
   if (f.typ === "fenster") return `<fieldset class="feld" ${zu}><legend>${esc(f.name)}</legend><div style="margin-top:8px">${(w.fenster ?? b).map((x, j) => `<div class="zeile"><label for="f-fa${j}">Art<select id="f-fa${j}" data-fz="${j}.art"><option ${x.art === "HT" ? "selected" : ""}>HT</option><option ${x.art === "NT" ? "selected" : ""}>NT</option></select></label><label for="f-fv${j}">von<input id="f-fv${j}" type="time" step="900" data-fz="${j}.von" value="${esc(x.von)}"></label><label for="f-fb${j}">bis<input id="f-fb${j}" type="time" step="900" data-fz="${j}.bis" value="${esc(x.bis)}"></label><button type="button" class="weg" data-fweg="${j}" aria-label="Zeitfenster entfernen">×</button></div>`).join("")}</div><button type="button" class="weiss" data-fneu>Zeitfenster hinzufügen</button>${h}</fieldset>`;
   return "";
+}
+const jahrJetzt = () => R.ortszeit(Date.now() / 1000).jahr;   // nicht jetztSek: das bleibt bei einer abgelaufenen Vorschau stehen
+function netzMeldung() {
+  const v = Z.werte.netzbetreiber; if (v === "anderer") return "Dann trägst du die Werte weiter unten bei „Netzentgelt und § 14a“ selbst ein."; if (v === "?") return "Bis du ihn kennst, rechnet die App mit Beispielwerten.";
+  if (!R.inListe(v)) return ""; if (!E().netzListe) return "Es gelten deine eigenen Werte bei „Netzentgelt und § 14a“."; const n = R.netzwerte(E(), jahrJetzt());
+  return `Die Netzentgelte sind eingetragen: ${nf(n.netzAP, 2)} ct/kWh netto für ${n.jahr}.`;
+}
+// Die Werte aus der Liste zum Nachprüfen: laufendes Jahr und, wenn bekannt, das nächste
+function netzTabelle() {
+  const e = E(); if (!e.netzListe) return ""; const b = NETZBETREIBER[e.netzListe], j0 = jahrJetzt(), J = [...new Set([j0, j0 + 1].map((j) => R.netzwerte(e, j)))], m3 = e.modul === "3";
+  const uhr = (t) => t.replace(/^0/, "").replace(":00", ""), zeiten = (n, art) => n.fenster.filter((f) => f.art === art).map((f) => `${uhr(f.von)}–${f.bis === "00:00" ? 24 : uhr(f.bis)}`).join(",<br>") + " Uhr";
+  const quart = (n) => (n.quartale.length === 4 ? "ganzes Jahr" : n.quartale.map((q) => ["Jan–Mrz", "Apr–Jun", "Jul–Sep", "Okt–Dez"][q - 1]).join(", ")), reihe = (t, w) => `<tr><th scope="row">${t}</th>${J.map((n) => `<td>${w(n)}</td>`).join("")}</tr>`, stufe = (k, art) => (n) => `<b>${nf(n[k], 2)}</b><br>${zeiten(n, art)}`;
+  return `<table class="netz"><caption>${esc(b.n)}, netto in ct/kWh</caption><tr><td></td>${J.map((n) => `<th scope="col">${n.jahr}${n.vorlaeufig ? "<br>vorläufig" : ""}</th>`).join("")}</tr>${reihe(m3 ? "Standardtarif" : "Arbeitspreis", (n) => `<b>${nf(n.netzAP, 2)}</b>`)}${m3 ? reihe("Hochtarif", stufe("netzHT", "HT")) + reihe("Niedertarif", stufe("netzNT", "NT")) + reihe("Zeitfenster gelten", quart) : ""}${e.modul === "2" ? reihe("Mit Modul 2", (n) => `<b>${nf(n.netzAP * 0.4, 2)}</b>`) : ""}</table>
+  <p class="hilfe">Die App wechselt zum Jahresanfang selbst auf die neuen Werte. ${J.some((n) => n.vorlaeufig) ? "Vorläufige Werte können sich noch ändern. " : ""}Stand der Liste: ${datum(NETZ_STAND)}${NETZ_STAND.slice(0, 4)}, ohne Gewähr. Vergleiche die Werte bitte einmal mit dem <a href="${esc(b.u)}" target="_blank" rel="noopener noreferrer">Preisblatt</a>.</p>`;
 }
 function seiteAngaben() {
   auf ??= TEILE.find((t) => teilStatus(t)[1])?.id ?? "";
@@ -383,18 +401,21 @@ function seiteAngaben() {
 function fortschritt() {
   const a = wichtige(), n = a.filter(beantwortet).length; if (!$("#fort")) return;
   $("#fort").textContent = n === a.length ? "Alle wichtigen Angaben sind da." : `${n} von ${a.length} wichtigen Angaben sind da. Den Rest ersetzt die App durch Beispielwerte.`; $("#fortB").style.width = (n / a.length) * 100 + "%";
+  if ($("#netzMeldung")) $("#netzMeldung").textContent = netzMeldung();
   const e = E(); TEILE.forEach((t) => { const [x, k] = teilStatus(t), s = $(`#t-${t.id} summary span`); s.textContent = x; s.className = k; t.felder.forEach((f) => { const el = $(`[data-feld="${f.id}"]`); if (el && f.wenn) el.hidden = !f.wenn(e, Z.werte); }); });
 }
 const neuZeichnen = (id) => { const f = TEILE.flatMap((t) => t.felder).find((x) => x.id === id), el = $(`[data-feld="${id}"]`); if (el) el.outerHTML = feldHtml(f); };
 const setze = (k, v) => { if (v === undefined || v === "") delete Z.werte[k]; else Z.werte[k] = v; speichern(); fortschritt(); };
 const zahlAus = (s) => { const t = s.trim().replace(/\s/g, ""), x = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); return t === "" ? undefined : Number.isFinite(x) && x >= 0 ? x : NaN; };
+const NETZFELDER = ["netzInfo", "netzAP", "netzHT", "netzNT", "fenster", "quartale"];
 function eingabe(ev) {
   const el = ev.target, d = el.dataset, id = (el.id || "").replace(/^f-/, "");
   if (!el.closest("details")) return;
   if (d.fz) { const [j, n] = d.fz.split("."), l = structuredClone(Z.werte.fenster ?? R.BEISPIEL.fenster); l[j][n] = el.value; return setze("fenster", l); }
   if (d.q) return setze("quartale", $$("[data-q]:checked").map((x) => +x.dataset.q));
   if (d.wert) { Z.werte[d.wert] = el.value; return speichern(); }
-  if (el.type === "radio") { const k = el.name.slice(2), f = TEILE.flatMap((t) => t.felder).find((x) => x.id === k), v = el.value; setze(k, f.zahl ? +v : v === "true" ? true : v === "false" ? false : v); if (k === "modul") ["netzHT", "netzNT"].forEach(neuZeichnen); return fortschritt(); }
+  if (el.type === "radio") { const k = el.name.slice(2), f = TEILE.flatMap((t) => t.felder).find((x) => x.id === k), v = el.value; setze(k, f.zahl ? +v : v === "true" ? true : v === "false" ? false : v); if (k === "netzQuelle" && v === "selbst" && typeof Z.werte.netzAP !== "number") { const { netzAP, netzHT, netzNT, fenster, quartale } = R.netzwerte({ netzListe: Z.werte.netzbetreiber }, jahrJetzt()); Object.assign(Z.werte, structuredClone({ netzAP, netzHT, netzNT, fenster, quartale })); speichern(); } if (["modul", "netzQuelle"].includes(k)) NETZFELDER.forEach(neuZeichnen); return fortschritt(); }
+  if (id === "netzbetreiber") { if (R.inListe(el.value)) Z.werte.netzQuelle = "liste"; setze(id, el.value); ["netzQuelle", ...NETZFELDER].forEach(neuZeichnen); return fortschritt(); }
   if (id === "auto") { const a = AUTOS.find((x) => x[0] === el.value); if (a) Object.assign(Z.werte, { akku: a[1], verbrauch: a[2], autoKW: a[3] }); setze("auto", el.value); ["akku", "verbrauch", "autoKW"].forEach(neuZeichnen); return fortschritt(); }
   const f = TEILE.flatMap((t) => t.felder).find((x) => x.id === id); if (!f) return;
   if (f.typ === "zahl") {

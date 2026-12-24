@@ -1,5 +1,7 @@
 // Rechenkern: Preise, Netzentgelte und Empfehlungen. Ohne Oberfläche, damit er einzeln testbar bleibt.
 
+import { NETZBETREIBER } from "./netzbetreiber.js";
+
 export const MWST = 0.19;
 // Netto in ct/kWh. Umlagen = KWKG + Offshore + besondere Netznutzung (§ 19 StromNEV).
 export const ABGABEN = {
@@ -35,10 +37,23 @@ export function raster(daten) {
   return daten.boerse.map((_, i) => ({ i, ...ortszeit(daten.start + i * daten.schritt), prognose: daten.start + i * daten.schritt >= daten.prognoseAb }));
 }
 
+// Netzentgelte aus der Liste, einmal in die Form der eigenen Angaben gebracht: LISTE[id][jahr]
+const LISTE = Object.fromEntries(Object.entries(NETZBETREIBER).map(([id, b]) => [id, Object.fromEntries(Object.entries(b.j).map(([jahr, x]) => [jahr, {
+  netzAP: x.ap, netzHT: x.ht, netzNT: x.nt, fenster: x.f.map(([art, von, bis]) => ({ art, von, bis })), quartale: x.q, jahr: +jahr, vorlaeufig: !!x.v,
+}]))]));
+export const inListe = (id) => Object.hasOwn(LISTE, id ?? "");
+// Netzentgelte für ein Kalenderjahr. Ohne Listeneintrag gelten die eigenen Angaben, fehlt das Jahr, das nächstliegende.
+export function netzwerte(e, jahr) {
+  if (!e.netzListe) return e;
+  const j = LISTE[e.netzListe];
+  return j[jahr] ?? j[Object.keys(j).reduce((a, b) => (Math.abs(b - jahr) < Math.abs(a - jahr) ? b : a))];
+}
+
 // Eingetragene Werte über die Beispielwerte legen. "?" heißt "weiß ich nicht" und zählt wie leer.
 export function mitBeispiel(werte) {
   const e = { ...BEISPIEL };
   for (const [k, v] of Object.entries(werte)) if (v !== "?" && v !== "" && v != null) e[k] = v;
+  e.netzListe = inListe(e.netzbetreiber) && e.netzQuelle !== "selbst" ? e.netzbetreiber : "";
   if (e.modul === "3") {
     e.netzNT ??= +(e.netzAP * 0.4).toFixed(2);
     e.netzHT ??= +(e.netzAP * 1.4).toFixed(2);
@@ -47,13 +62,14 @@ export function mitBeispiel(werte) {
 }
 
 export function netzentgelt(e, slot, geraet) {
-  if (e.modul === "2" && geraet === "auto" && e.zaehlerAuto) return { wert: e.netzAP * 0.4, stufe: "Modul 2" };
-  if (e.modul === "3" && e.quartale.includes(Math.ceil(slot.monat / 3))) {
-    const f = e.fenster.find((x) => x.von && x.bis && imFenster(slot.min, minuten(x.von), minuten(x.bis)));
-    if (f) return f.art === "HT" ? { wert: e.netzHT, stufe: "Hochtarif" } : { wert: e.netzNT, stufe: "Niedertarif" };
-    return { wert: e.netzAP, stufe: "Standardtarif" };
+  const n = netzwerte(e, slot.jahr);
+  if (e.modul === "2" && geraet === "auto" && e.zaehlerAuto) return { wert: n.netzAP * 0.4, stufe: "Modul 2" };
+  if (e.modul === "3" && n.quartale.includes(Math.ceil(slot.monat / 3))) {
+    const f = n.fenster.find((x) => x.von && x.bis && imFenster(slot.min, minuten(x.von), minuten(x.bis)));
+    if (f) return f.art === "HT" ? { wert: n.netzHT, stufe: "Hochtarif" } : { wert: n.netzNT, stufe: "Niedertarif" };
+    return { wert: n.netzAP, stufe: "Standardtarif" };
   }
-  return { wert: e.netzAP, stufe: "" };
+  return { wert: n.netzAP, stufe: "" };
 }
 
 // Endpreis in ct/kWh brutto mit allen Bestandteilen
@@ -66,7 +82,7 @@ export function preisTeile(e, slot, boerse, geraet) {
 export const preisreihe = (e, slots, reihe, geraet) => slots.map((s, i) => preisTeile(e, s, reihe[i], geraet).summe);
 
 // Modul 1: 80 € brutto plus 3.750 kWh × Arbeitspreis × 20 %, Ergebnis in Euro brutto pro Jahr
-export const modul1Jahr = (e) => 80 + 3750 * (e.netzAP / 100) * 0.2 * (1 + MWST);
+export const modul1Jahr = (e, jahr) => 80 + 3750 * (netzwerte(e, jahr).netzAP / 100) * 0.2 * (1 + MWST);
 
 export const mittel = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 export function quantil(a, q) { const s = [...a].sort((x, y) => x - y), p = (s.length - 1) * q, u = Math.floor(p); return s[u] + (s[Math.min(u + 1, s.length - 1)] - s[u]) * (p - u); }

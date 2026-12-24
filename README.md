@@ -19,10 +19,15 @@ Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
 | `index.html`, `stil.css`, `app.js` | Oberfläche |
 | `rechnen.js` | Endpreis, Ladeplan, Auswertung der Prognose |
 | `angaben.js` | Fragen der Seite „Angaben“ |
+| `netzbetreiber.js` | Netzentgelte je Netzbetreiber und Jahr, erzeugt von `werkzeuge/netzbetreiber.py` |
 | `sw.js` | Letzter Stand ohne Internet |
 | `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
 | `daten/` | Aktuelle Preise und Archiv der Prognosen |
 | `.github/workflows/aktualisieren.yml` | Rechnet dreimal täglich neu und liefert die App aus |
+
+### Netzentgelte erneuern
+
+Einmal im Jahr, wenn im Dezember die endgültigen Preisblätter erschienen sind, und noch einmal, wenn vorläufige Werte ersetzt wurden. Die Schritte stehen am Anfang von `werkzeuge/netzbetreiber.py`. Das Skript prüft jeden Wert gegen die Regeln der Bundesnetzagentur und schreibt bei einem Fehler nichts.
 
 Tests: `npm test` für die Rechnungen, `npm run test:browser` für die Bedienung (braucht Playwright).
 
@@ -31,4 +36,5 @@ Tests: `npm test` für die Rechnungen, `npm run test:browser` für die Bedienung
 - Börsenpreise: Bundesnetzagentur | SMARD.de, CC BY 4.0, ersatzweise über energy-charts.info
 - Wetter: Deutscher Wetterdienst über Bright Sky
 - Frühere Wettervorhersagen für den Rückblick: Open-Meteo.com, CC BY 4.0, kostenlos nur für nicht kommerzielle Nutzung
+- Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der Sammlung [dynamic_energy_fees](https://github.com/MaStr/dynamic_energy_fees) (MIT-Lizenz), der Rest selbst übernommen (`werkzeuge/netzbetreiber_eigene.json`). Lizenztext in `LIZENZEN.md`
 - Schriften: Red Hat Text und Red Hat Display, SIL Open Font License 1.1

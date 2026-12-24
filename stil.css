@@ -85,3 +85,4 @@ table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:ta
 .spur b{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--flaeche)}.spur s{position:absolute;top:50%;height:2px;margin-top:-1px;background:var(--leise);opacity:.6;text-decoration:none}.spur.gewaehlt{box-shadow:0 0 0 2px var(--ink)}
 .spuren .skala.mitte em{transform:translateX(-50%)}.legende i.kugel{width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:-1px}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--kopf);z-index:9}
+.netz{table-layout:fixed}.netz caption{text-align:left;font-weight:600;padding-bottom:4px}.netz th[scope=row]{border-top:1px solid var(--linie);text-align:left}.netz td,.netz th{vertical-align:top}.netz tr:first-of-type td{border:0}.hilfe a{color:var(--akzent)}

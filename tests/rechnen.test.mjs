@@ -1,6 +1,7 @@
 import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync } from "node:fs";
 import * as R from "../rechnen.js";
-import { pruefeAngaben } from "../angaben.js";
+import { pruefeAngaben, netzUmziehen } from "../angaben.js";
+import { NETZBETREIBER } from "../netzbetreiber.js";
 const nah = (a, b, d = 0.005) => assert.ok(Math.abs(a - b) <= d, `${a} statt ${b}`);
 const S = (iso) => ({ i: 0, ...R.ortszeit(Date.parse(iso) / 1000) });
 const D = JSON.parse(readFileSync(new URL("./daten/2026-12-24/preise.json", import.meta.url)));
@@ -146,4 +147,37 @@ test("Angaben einfügen: nur Bekanntes und Gültiges wird übernommen", () => {
   const w = { plz: "01234", netzbetreiber: "?", tarif: "dynamisch", netzAP: 7.5, netzHT: 999, modul: "3", fenster: [{ art: "HT", von: "17:00", bis: "22:00", x: 1 }], quartale: [1, 4], auto: "anderes", akku: 80, wallbox: 11, winter: false, hatWP: true, ladenWerktagVon: "18:00", ladenWerktagBis: "25:00", __proto__: { boese: 1 } };
   assert.deepEqual(pruefeAngaben("Meine Angaben für den Strom-Berater:\n" + JSON.stringify(w, null, 1)), { plz: "01234", netzbetreiber: "?", tarif: "dynamisch", netzAP: 7.5, modul: "3", fenster: [{ art: "HT", von: "17:00", bis: "22:00" }], quartale: [1, 4], auto: "anderes", akku: 80, wallbox: 11, winter: false, ladenWerktagVon: "18:00" });
   for (const t of ["", "Hallo", "{}", "{kaputt", "[1,2]", '{"plz":12345,"tarif":"gratis","fenster":[{"art":"XX"}]}', "null"]) assert.equal(pruefeAngaben(t), null, t);
+});
+
+test("Netzbetreiber: jeder Eintrag hält die Regeln der Bundesnetzagentur ein", () => {
+  const alle = Object.entries(NETZBETREIBER); assert.ok(alle.length >= 50); assert.equal(new Set(alle.map(([, b]) => b.n)).size, alle.length);
+  for (const [id, b] of alle) {
+    assert.match(id, /^[a-z0-9-]+$/); assert.ok(["r", "s"].includes(b.g)); assert.match(b.u, /^https:\/\/[^\s"<>]+$/, id); assert.ok(b.j[2026] && b.j[2027], id);
+    for (const [jahr, x] of Object.entries(b.j)) {
+      const w = `${id} ${jahr}`, tag = Array.from({ length: 96 }, (_, i) => { const t = x.f.filter(([, von, bis]) => { const a = R.minuten(von), z = R.minuten(bis), m = i * 15; return a < z ? m >= a && m < z : m >= a || m < z; }); assert.ok(t.length < 2, w); return t[0]?.[0]; });
+      assert.ok(tag.filter((t) => t === "HT").length >= 8, w); assert.ok(tag.includes("NT"), w); assert.ok(x.q.length >= 2 && x.q.every((q) => [1, 2, 3, 4].includes(q)), w);
+      assert.ok(x.ap < x.ht && x.ht <= 2 * x.ap + 0.02 && x.nt >= 0.1 * x.ap - 0.02 && x.nt <= 0.4 * x.ap + 0.02, w);
+    }
+  }
+});
+test("Netzbetreiber: Werte der Liste gelten je Jahr, eigene Werte gehen auf Wunsch vor", () => {
+  const w = (o, t, geraet) => R.netzentgelt(R.mitBeispiel({ netzbetreiber: "netze-bw", ...o }), S(t), geraet).wert, alt = "2026-12-31T18:00:00+01:00", neu = "2027-01-01T18:00:00+01:00";
+  // Preisblätter Netze BW: 2026 7,57 / 11,06 / 3,03 und 2027 7,17 / 10,47 / 2,87, Hochtarif 17 bis 22, Niedertarif 10 bis 14 Uhr
+  assert.deepEqual([w({}, alt), w({}, neu)], [7.57, 7.17]); assert.deepEqual([w({ modul: "3" }, alt), w({ modul: "3" }, neu)], [11.06, 10.47]);
+  assert.equal(w({ modul: "3" }, "2027-07-01T10:00:00+02:00"), 2.87); assert.equal(w({ modul: "3" }, "2027-07-01T14:00:00+02:00"), 7.17); nah(w({ modul: "2", zaehlerAuto: true }, neu, "auto"), 7.17 * 0.4);
+  assert.equal(w({}, "2028-02-01T12:00:00+01:00"), 7.17);   // noch kein Preisblatt: letztes bekanntes Jahr
+  assert.equal(w({ netzAP: 5 }, neu), 7.17); assert.equal(w({ netzAP: 5, netzQuelle: "selbst" }, neu), 5);
+  // Avacon: Zeitfenster nur im 1. und 4. Quartal, Niedertarif über Mitternacht
+  const a = (t) => R.netzentgelt(R.mitBeispiel({ netzbetreiber: "avacon", modul: "3" }), S(t)).stufe; assert.deepEqual([a("2027-02-01T04:45:00+01:00"), a("2027-02-01T05:00:00+01:00"), a("2027-05-01T04:45:00+02:00")], ["Niedertarif", "Standardtarif", ""]);
+  const e = R.mitBeispiel({ netzbetreiber: "netze-bw" }); nah(R.modul1Jahr(e, 2026), 80 + 3750 * 0.0757 * 0.2 * 1.19); nah(R.modul1Jahr(e, 2027), 80 + 3750 * 0.0717 * 0.2 * 1.19);
+  assert.equal(R.mitBeispiel({ netzbetreiber: "constructor" }).netzListe, "");
+});
+test("Netzbetreiber: frühere Freitexte finden ihren Eintrag, eigene Werte bleiben", () => {
+  const f = [{ art: "HT", von: "17:00", bis: "22:00" }, { art: "NT", von: "10:00", bis: "14:00" }], bw = { netzbetreiber: "Netze BW GmbH", modul: "3", netzAP: 7.17, netzHT: 10.47, netzNT: 2.87, fenster: f }, u = (o) => { const x = netzUmziehen(o); return [x.netzbetreiber, x.netzQuelle, x.netzName]; };
+  assert.deepEqual(u(bw), ["netze-bw", "liste", undefined]); assert.equal(netzUmziehen(bw).netzAP, 7.17);
+  assert.deepEqual(u({ ...bw, netzHT: 10.5 }), ["netze-bw", "selbst", undefined]); assert.deepEqual(u({ ...bw, quartale: [1, 4] }), ["netze-bw", "selbst", undefined]); assert.deepEqual(u({ ...bw, fenster: f.slice(1) }), ["netze-bw", "selbst", undefined]);
+  assert.deepEqual(u({ netzbetreiber: "stromnetz berlin", netzAP: "?" }), ["stadtwerke-berlin", "liste", undefined]); assert.deepEqual(u({ netzbetreiber: "Stadtwerke Nürtingen" }), ["stadtwerke-nuertingen", "liste", undefined]);
+  for (const n of ["Stadtwerke", "wesernetz", "Stuttgart Netze"]) assert.deepEqual(u({ netzbetreiber: n, netzAP: 8 }), ["anderer", undefined, n]);
+  for (const o of [{}, { netzbetreiber: "?" }, { netzbetreiber: "anderer", netzName: "X" }, { netzbetreiber: "netze-bw", netzQuelle: "selbst" }]) assert.equal(netzUmziehen(o), o);
+  assert.deepEqual(pruefeAngaben(JSON.stringify({ netzbetreiber: "syna", netzQuelle: "quatsch" })), { netzbetreiber: "syna", netzQuelle: "liste" });
 });

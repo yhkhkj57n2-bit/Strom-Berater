@@ -1,5 +1,8 @@
 // Fragen der Seite "Angaben". wichtig = zählt für den Fortschritt, wenn = nur unter dieser Bedingung zeigen,
 // unbekannt = Knopf "Weiß ich nicht".
+import { NETZBETREIBER } from "./netzbetreiber.js";
+import { BEISPIEL, inListe } from "./rechnen.js";
+
 const WN = ["?", "Weiß ich nicht"], JA = [[true, "Ja"], [false, "Nein"]];
 
 // Ungefähre Werte: nutzbarer Akku (kWh), Alltagsverbrauch (kWh/100 km), Ladeleistung an der Wallbox (kW)
@@ -11,11 +14,13 @@ export const AUTOS = [
   ["Skoda Enyaq 85", 77, 19, 11], ["Tesla Model 3 Hinterrad", 60, 14.5, 11], ["Tesla Model Y Hinterrad", 60, 16, 11], ["Tesla Model Y Long Range", 75, 16.5, 11],
   ["Volvo EX30 (69 kWh)", 65, 18, 11], ["VW ID.3 Pro (58 kWh)", 58, 17, 11], ["VW ID.4 Pro (77 kWh)", 77, 19, 11], ["VW ID.7 Pro (77 kWh)", 77, 17, 11],
 ];
+const ohneListe = (e) => !e.netzListe, modul3 = (e, w) => w.modul === "3" && !e.netzListe;
 const dyn = (e, w) => w.tarif !== "fest", hatAuto = (e, w) => w.auto !== "keins";
 export const TEILE = [
   { id: "zuhause", titel: "Zuhause", text: "Netzentgelte und Konzessionsabgabe hängen vom Wohnort ab.", felder: [
     { id: "plz", typ: "text", name: "Postleitzahl", muster: "z. B. 01234", art: "numeric", max: 5, wichtig: true, hilfe: "Bestimmt auch, aus welcher Region das Wetter kommt." },
-    { id: "netzbetreiber", typ: "text", name: "Netzbetreiber", muster: "z. B. Netze BW", wichtig: true, unbekannt: true, hilfe: "Steht auf der Stromrechnung. Gemeint ist nicht dein Stromanbieter." },
+    { id: "netzbetreiber", typ: "netz", name: "Netzbetreiber", wichtig: true, unbekannt: true, hilfe: "Er betreibt das Stromnetz vor deiner Tür und steht auf der Stromrechnung. Meist ist das nicht dein Stromanbieter." },
+    { id: "netzName", typ: "text", name: "Name deines Netzbetreibers", muster: "steht auf der Stromrechnung", wenn: (e, w) => w.netzbetreiber === "anderer" },
     { id: "gemeinde", typ: "wahl", name: "Einwohner in deiner Gemeinde", wichtig: true, opt: [["klein", "bis 25.000"], ["mittel", "bis 100.000"], ["gross", "bis 500.000"], ["metropole", "über 500.000"]], hilfe: "Danach richtet sich die Konzessionsabgabe." },
   ] },
   { id: "tarif", titel: "Stromtarif", text: "Aus dem Börsenpreis wird mit diesen Angaben dein Endpreis.", felder: [
@@ -25,14 +30,16 @@ export const TEILE = [
     { id: "festpreis", typ: "zahl", name: "Dein Arbeitspreis (brutto)", einheit: "ct/kWh", wichtig: true, wenn: (e, w) => w.tarif === "fest", hilfe: "Die App vergleicht ihn mit einem dynamischen Tarif." },
     { id: "smartmeter", typ: "wahl", name: "Hast du einen Smart Meter?", wichtig: true, opt: [["ja", "Ja"], ["bestellt", "Bestellt"], ["nein", "Nein"], WN], hilfe: "Gemeint ist ein Zähler, der Daten selbst überträgt. Ein digitaler Zähler allein reicht nicht." },
   ] },
-  { id: "netz", titel: "Netzentgelt und § 14a", text: "Diese Werte stehen im Preisblatt deines Netzbetreibers. Suche im Internet nach „Preisblatt Netzentgelte Strom“ und dem Namen deines Netzbetreibers. Mit „Weiß ich nicht“ rechnet die App mit Beispielwerten.", felder: [
-    { id: "netzAP", typ: "zahl", name: "Arbeitspreis Netz (netto)", einheit: "ct/kWh", wichtig: true, unbekannt: true, hilfe: "Beispielwert: Netze BW, vorläufig für 2027." },
+  { id: "netz", titel: "Netzentgelt und § 14a", text: "Das Netzentgelt zahlst du für die Nutzung des Stromnetzes. Hast du unter „Zuhause“ einen Netzbetreiber aus der Liste gewählt, kennt die App die Werte schon.", felder: [
+    { id: "netzQuelle", typ: "wahl", name: "Woher kommen die Werte?", opt: [["liste", "Aus der Liste"], ["selbst", "Selbst eintragen"]], wenn: (e, w) => inListe(w.netzbetreiber) },
+    { id: "netzInfo", typ: "netzinfo", wenn: (e) => !!e.netzListe },
+    { id: "netzAP", typ: "zahl", name: "Arbeitspreis Netz (netto)", einheit: "ct/kWh", wichtig: true, unbekannt: true, wenn: ohneListe, hilfe: "Steht im Preisblatt deines Netzbetreibers. Suche im Internet nach „Preisblatt Netzentgelte Strom“ und seinem Namen. Die Werte ändern sich meist zum 1. Januar, eigene Werte passt du dann selbst an. Beispielwert: Netze BW 2027." },
     { id: "modul", typ: "wahl", name: "Welches § 14a-Modul hast du?", wichtig: true, opt: [["keins", "Keins"], ["1", "Modul 1"], ["2", "Modul 2"], ["3", "Modul 1 + 3"], WN], hilfe: "Modul 1: fester Rabatt pro Jahr. Modul 2: 60 % weniger Netzentgelt, eigener Zähler nötig. Modul 3: Netzentgelt je nach Uhrzeit, nur zusammen mit Modul 1 und Smart Meter." },
     { id: "zaehlerAuto", typ: "wahl", name: "Hat die Wallbox einen eigenen Zähler?", opt: JA, wenn: (e, w) => w.modul === "2" },
-    { id: "netzHT", typ: "zahl", name: "Hochtarif (netto)", einheit: "ct/kWh", wenn: (e, w) => w.modul === "3" },
-    { id: "netzNT", typ: "zahl", name: "Niedertarif (netto)", einheit: "ct/kWh", wenn: (e, w) => w.modul === "3" },
-    { id: "fenster", typ: "fenster", name: "Zeitfenster", wenn: (e, w) => w.modul === "3", hilfe: "HT ist Hochtarif, NT ist Niedertarif. In der übrigen Zeit gilt der normale Arbeitspreis." },
-    { id: "quartale", typ: "quartale", name: "In welchen Quartalen gelten die Zeitfenster?", wenn: (e, w) => w.modul === "3" },
+    { id: "netzHT", typ: "zahl", name: "Hochtarif (netto)", einheit: "ct/kWh", wenn: modul3 },
+    { id: "netzNT", typ: "zahl", name: "Niedertarif (netto)", einheit: "ct/kWh", wenn: modul3 },
+    { id: "fenster", typ: "fenster", name: "Zeitfenster", wenn: modul3, hilfe: "HT ist Hochtarif, NT ist Niedertarif. In der übrigen Zeit gilt der normale Arbeitspreis." },
+    { id: "quartale", typ: "quartale", name: "In welchen Quartalen gelten die Zeitfenster?", wenn: modul3 },
   ] },
   { id: "auto", titel: "Elektroauto", text: "Die Werte zum Modell sind ungefähr. Prüfe sie bitte und passe sie an.", felder: [
     { id: "auto", typ: "auto", name: "Modell", wichtig: true },
@@ -55,6 +62,24 @@ export const TEILE = [
 
 export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], speicher: [0, 200], einspeisung: [0, 60] };
 
+// Früher war der Netzbetreiber ein freies Textfeld. Hier wird daraus ein Eintrag der Liste, wenn der Name passt.
+const glatt = (s) => s.toLowerCase().replace(/ß/g, "ss").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/\b(gmbh|ag|co|kg|mbh)\b/g, "").replace(/[^a-z0-9]/g, "");
+const NAMEN = new Map();   // Namensteile, die auf mehrere Betreiber passen (etwa "Stadtwerke"), zählen nicht
+for (const [id, b] of Object.entries(NETZBETREIBER)) for (const x of new Set([b.n, ...b.n.split(/[()]/), id].map(glatt))) if (x.length > 3) NAMEN.set(x, NAMEN.has(x) ? null : id);
+const gleich = (a, b) => Math.abs(a - b) < 0.005, schluessel = (f) => f.map((x) => x.art + x.von + x.bis).sort().join();
+export function netzUmziehen(w) {
+  const alt = w.netzbetreiber;
+  if (!alt || alt === "?" || alt === "anderer") return w;
+  if (inListe(alt)) return w.netzQuelle ? w : { ...w, netzQuelle: "liste" };
+  const id = NAMEN.get(glatt(String(alt))), neu = { ...w, netzbetreiber: id ?? "anderer" };
+  if (!id) return { ...neu, netzName: String(alt) };
+  // Eigene Werte bleiben gültig, außer sie stehen genau so in der Liste. Dann übernimmt die Liste und kennt auch den Jahreswechsel.
+  const wieListe = (x) => gleich(w.netzAP, x.ap) && (w.modul !== "3" || (gleich(w.netzHT, x.ht) && gleich(w.netzNT, x.nt)
+    && schluessel(w.fenster ?? BEISPIEL.fenster) === schluessel(x.f.map(([art, von, bis]) => ({ art, von, bis }))) && [...(w.quartale ?? BEISPIEL.quartale)].sort().join() === x.q.join()));
+  neu.netzQuelle = typeof w.netzAP !== "number" || Object.values(NETZBETREIBER[id].j).some(wieListe) ? "liste" : "selbst";
+  return neu;
+}
+
 // Liest Angaben aus eingefügtem Text („Angaben kopieren“ auf einem anderen Gerät). Übernommen wird nur, was die App kennt
 // und was gültig ist. Ergebnis: Objekt mit den Werten oder null, wenn der Text keine Angaben enthält.
 export function pruefeAngaben(text) {
@@ -67,10 +92,11 @@ export function pruefeAngaben(text) {
     else if (f.typ === "wahl") nimm(f.id, (v) => f.opt.some(([o]) => o === v));
     else if (f.typ === "zahl") nimm(f.id, (v) => typeof v === "number" && v >= (GRENZE[f.id]?.[0] ?? 0) && v <= (GRENZE[f.id]?.[1] ?? 1000));
     else if (f.typ === "text") nimm(f.id, (v) => typeof v === "string" && v.length <= 80 && (f.id !== "plz" || /^\d{5}$/.test(v)));
+    else if (f.typ === "netz") nimm(f.id, (v) => typeof v === "string" && v.length <= 80);
     else if (f.typ === "auto") nimm(f.id, (v) => ["keins", "anderes", ...AUTOS.map((a) => a[0])].includes(v));
     else if (f.typ === "zeiten") f.ids.forEach((i) => nimm(i, zeit));
     else if (f.typ === "quartale") nimm(f.id, (v) => Array.isArray(v) && v.length <= 4 && v.every((q) => [1, 2, 3, 4].includes(q)));
     else if (f.typ === "fenster" && Array.isArray(x.fenster) && x.fenster.length <= 12 && x.fenster.every((w) => ["HT", "NT"].includes(w?.art) && zeit(w.von) && zeit(w.bis))) aus.fenster = x.fenster.map(({ art, von, bis }) => ({ art, von, bis }));
   }
-  return Object.keys(aus).length ? aus : null;
+  return Object.keys(aus).length ? netzUmziehen(aus) : null;
 }
