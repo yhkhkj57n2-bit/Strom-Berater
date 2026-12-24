@@ -32,7 +32,7 @@ nav a{position:relative;display:grid;justify-items:center;gap:2px;padding:7px 0 
 nav svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 nav a[aria-current]{color:var(--akzent);font-weight:600;background:var(--flaeche)}
 nav i{position:absolute;top:5px;left:calc(50% + 10px);width:9px;height:9px;border-radius:50%;background:var(--teuer);box-shadow:0 0 0 2px var(--bg)}
-.karte{display:grid;gap:3px;cursor:pointer;touch-action:manipulation}
+.karte{display:grid;gap:3px;cursor:pointer;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.karte *{touch-action:pan-y}.mitMaus{display:none}@media(hover:hover) and (pointer:fine){.mitMaus{display:inline}.mitFinger{display:none}}
 .reihe{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:stretch;border:0;padding:0;background:none;color:inherit;font:inherit;text-align:left;width:100%}
 .reihe span{font-size:13px;line-height:1.15;align-self:center}.reihe span b{display:block;font-size:14px}.reihe[aria-pressed=true] span b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
 .zellen{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:1px;height:36px}.zellen i{position:relative}.zellen i:first-child{border-radius:6px 0 0 6px}.zellen i:last-child{border-radius:0 6px 6px 0}

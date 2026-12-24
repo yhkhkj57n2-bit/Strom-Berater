@@ -181,3 +181,16 @@ test("Netzbetreiber: frühere Freitexte finden ihren Eintrag, eigene Werte bleib
   for (const o of [{}, { netzbetreiber: "?" }, { netzbetreiber: "anderer", netzName: "X" }, { netzbetreiber: "netze-bw", netzQuelle: "selbst" }]) assert.equal(netzUmziehen(o), o);
   assert.deepEqual(pruefeAngaben(JSON.stringify({ netzbetreiber: "syna", netzQuelle: "quatsch" })), { netzbetreiber: "syna", netzQuelle: "liste" });
 });
+
+test("Sätze mit Abfahrt und Rückkehr", () => {
+  const j = Date.parse("2026-12-24T12:00:00+01:00") / 1000, v = (t) => R.versteheFahrten(t, j), z = (t) => v(t).fahrten.map((f) => [f.tag?.slice(8), f.zeit, f.ende, f.km]);
+  assert.deepEqual(v("Ich habe 90 % Akku und fahre morgen von 14 bis 22:00 Uhr 130 km und übermorgen von 14 bis 22:00 Uhr 250 km"), { soc: 90, fahrten: [{ km: 130, tag: "2026-12-25", zeit: "14:00", ende: "22:00" }, { km: 250, tag: "2026-12-26", zeit: "14:00", ende: "22:00" }] });
+  for (const t of ["von 14 bis 22 Uhr", "von 14:00 bis 22:00 Uhr", "von 14 Uhr bis 22 Uhr", "von 14 bis 22:00", "von 14 bis 22", "14-22 Uhr", "14 – 22 Uhr", "zwischen 14 und 22 Uhr", "von 14.00 bis 22.00 Uhr", "von 2 bis 10 Uhr abends", "ab 14 Uhr bis 22 Uhr", "von zwei bis 10 Uhr abends"])
+    for (const s of [`Morgen ${t} 130 km und übermorgen ${t} 250 km`, `morgen 130 km ${t}, übermorgen 250 km ${t}`, `morgen 130 km ${t} übermorgen 250 km ${t}`, `130 km morgen ${t} 250 km übermorgen ${t}`]) assert.deepEqual(z(s), [["25", "14:00", "22:00", 130], ["26", "14:00", "22:00", 250]], s);
+  for (const t of ["um 8 Uhr 100 km und um 17 Uhr zurück", "um acht Uhr los, zurück um 17 Uhr, 100 km", "um 8 Uhr zu Hause los, 100 km, gegen 17 Uhr wieder da", "ab 8 Uhr 100 km bis 17 Uhr", "um 8 Uhr 100 km, Rückkehr 17 Uhr"]) assert.deepEqual(z("morgen " + t), [["25", "08:00", "17:00", 100]], t);
+  assert.deepEqual(z("morgen um 8 Uhr los, um 18 Uhr zurück, 120 km, übermorgen um 14 Uhr los, um 22 Uhr zurück, 250 km"), [["25", "08:00", "18:00", 120], ["26", "14:00", "22:00", 250]]);
+  assert.deepEqual(z("morgen um 8 Uhr 30 100 km"), [["25", "08:30", undefined, 100]]); assert.deepEqual(z("morgen um 8 Uhr 30 km"), [["25", "08:00", undefined, 30]]); assert.deepEqual(z("morgen Abend um 8 Uhr 40 km"), [["25", "20:00", undefined, 40]]);
+  assert.deepEqual(z("morgen von 18 Uhr bis Mitternacht 60 km"), [["25", "18:00", "00:00", 60]]); assert.deepEqual(z("am 27.12. von 9.30 bis 17.45 Uhr 1.000 km"), [["27", "09:30", "17:45", 1000]]);
+  assert.deepEqual(z("morgen 50 bis 60 km"), [["25", undefined, undefined, 60]]); assert.deepEqual(z("morgen bis 8 Uhr geladen für 200 km"), [["25", "08:00", undefined, 200]]);
+  for (let a = 0; a < 24; a++) for (let b = 0; b < 24; b++) { const h = (x) => String(x).padStart(2, "0"); assert.deepEqual(z(`morgen von ${a} bis ${b}:15 Uhr 90 km`), [["25", h(a) + ":00", h(b) + ":15", 90]]); }
+});

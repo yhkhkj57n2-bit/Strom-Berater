@@ -195,8 +195,37 @@ export function bloecke(st) {
 export const REGION = (plz) => ({ 0: "ost", 1: "ost", 2: "nord", 3: "mitte", 4: "west", 5: "west", 6: "west", 7: "sued", 8: "sued", 9: "sued" }[String(plz ?? "")[0]] ?? "mitte");
 
 // "50 % Akku und spätestens in drei Tagen 200 km" -> { soc, km, tag, zeit }
+// Uhrzeiten zuerst und im ganzen Satz lesen, sonst zerlegt ihn das Trennen an "und" ("zwischen 14 und 22 Uhr").
+// Aus "von 14 bis 22 Uhr" werden zwei Marken: ‹a…› Abfahrt und ‹r…› Rückkehr. Ihre Ziffern sind verschlüsselt, damit
+// spätere Schritte sie nicht mit Kilometern oder einem Datum verwechseln.
+const ZAHLWORT = ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"];
+const UHR = String.raw`(\d{1,2})(?::([0-5]\d))?(?!\d|[.:,]\d|\s*(?:%|prozent|km|kilometer|tag|stund|grad|cent|euro))`, TEIL = String.raw`(?:am\s+)?(?:abends?|nachmittags?)`;
+const marke = (art, h, m, teil) => { h = +h + (teil && +h < 12 ? 12 : 0); return h > 24 ? null : `‹${art}${[...String(h % 24).padStart(2, "0") + (m ?? "00")].map((z) => String.fromCharCode(0xe000 + +z)).join("")}›`; };
+const ausMarke = (t, art) => { const m = t.match(new RegExp(`‹${art}(....)›`)); if (!m) return; const z = [...m[1]].map((c) => c.charCodeAt(0) - 0xe000).join(""); return `${z.slice(0, 2)}:${z.slice(2)}`; };
+export function markiereZeiten(text) {
+  const w = ZAHLWORT.join("|"), re = (s) => new RegExp(s, "g"), zuHause = String.raw`(?:zurück|heim|daheim|zu\s*hause|da(?=\W|$))`;
+  let t = text.toLowerCase().replace(/(um|bis|gegen)\s+mitternacht/g, "$1 24 uhr");
+  t = t.replace(re(`(^|[^a-zäöüß])(um|von|bis|ab|gegen|halb|zwischen)\\s+(${w})(?![a-zäöüß])`), (_, a, b, z) => `${a}${b} ${ZAHLWORT.indexOf(z)}`);
+  t = t.replace(re(`(^|[^a-zäöüß])(${w}|ein)\\s+uhr`), (_, a, z) => `${a}${z === "ein" ? 1 : ZAHLWORT.indexOf(z)} uhr`);
+  t = t.replace(/halb\s+(\d{1,2})(?!\d)(\s*uhr)?/g, (_, h) => `${+h === 1 ? 12 : h - 1}:30 uhr`);
+  t = t.replace(/(\d{1,2})\s*uhr\s*([0-5]\d)(?!\d|[.:,]\d|\s*(?:%|prozent|km|kilometer))/g, "$1:$2 uhr");
+  t = t.replace(/(\d{1,2})\.([0-5]\d)(?=\s*uhr|\s*(?:bis|-|–)\s*\d{1,2}(?:[.:]\d{2})?\s*uhr)/g, "$1:$2").replace(/((?:um|gegen|ab)\s+\d{1,2})\.([0-5]\d)(?![\d.])/g, "$1:$2");
+  // von … bis …
+  t = t.replace(re(`(?:(${TEIL})\\s+)?(?:(von|zwischen|ab|um)\\s+)?${UHR}\\s*(uhr)?\\s*(bis|-|–|und)\\s*(?:um\\s+|etwa\\s+|ca\\.?\\s+|gegen\\s+)?${UHR}(\\s*uhr)?(?:\\s+(${TEIL}))?`),
+    (alles, teil, vor, h1, m1, u1, wort, h2, m2, u2, teil2) => {
+      if ((wort === "und" && vor !== "zwischen") || !(vor === "von" || vor === "zwischen" || u1 || u2 || (m1 && m2))) return alles;
+      const nachher = teil ?? teil2, a = marke("a", h1, m1, nachher && +h1 <= +h2 ? nachher : null), r = marke("r", h2, m2, nachher); return a && r ? ` ${a} ${r} ` : alles;
+    });
+  // Rückkehr: "um 22 Uhr zurück", "zurück um 22 Uhr", "bis 22 Uhr"
+  const r = (alles, h, m, teil) => { const x = marke("r", h, m, teil); return x ? ` ${x} ` : alles; };
+  t = t.replace(re(`(?:um\\s+|gegen\\s+|ab\\s+)?${UHR}\\s*uhr(?:\\s+(${TEIL}))?\\s+(?:(?:bin|sind|komme|kommen)\\s+(?:ich|wir)\\s+)?(?:wieder(?:\\s+${zuHause})?|${zuHause})(?!\\s*(?:los|weg|ab(?=\\W|$))|\\s+(?:um\\s+|gegen\\s+|ab\\s+)?\\d{1,2}(?::\\d{2})?\\s*uhr)`), r);
+  t = t.replace(re(`(?:zurück|rückkehr|rückfahrt|heimfahrt|wieder\\s+${zuHause})[^\\d,;.‹]{0,25}?${UHR}\\s*uhr(?:\\s+(${TEIL}))?`), r);
+  if (!/gelad|laden|voll|fertig/.test(t)) t = t.replace(re(`bis\\s+(?:um\\s+|etwa\\s+|ca\\.?\\s+|gegen\\s+|spätestens\\s+)?${UHR}\\s*uhr(?:\\s+(${TEIL}))?`), r);
+  // Was übrig ist, ist die Abfahrt
+  return t.replace(re(`(?:(${TEIL})\\s+)?(?:(um|gegen|ab)\\s+)?${UHR}(\\s*uhr)?(?:\\s+(${TEIL}))?`), (alles, teil, vor, h, m, u, teil2) => (u || m || vor ? (marke("a", h, m, teil ?? teil2) ?? alles).replace(/^‹.*›$/, " $& ") : alles));
+}
 export function verstehe(text, jetzt) {
-  const t = text.toLowerCase().replace(/(\d)\.(\d{3})/g, "$1$2"), o = {}, zahl = { einem: 1, einen: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fünf: 5 };
+  const t = markiereZeiten(text.replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2")), o = {}, zahl = { einem: 1, einen: 1, eins: 1, zwei: 2, drei: 3, vier: 4, fünf: 5 };
   let m;
   if ((m = t.match(/(\d{1,3})\s*(%|prozent)/))) o.soc = Math.min(100, +m[1]);
   if ((m = t.match(/(\d{1,4})\s*(km|kilometer)/))) o.km = +m[1];
@@ -211,28 +240,26 @@ export function verstehe(text, jetzt) {
     const w = ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"].findIndex((x) => t.includes(x));
     if (w >= 0) for (let n = 0; n < 7; n++) if (ortszeit(jetzt + n * 86400).wt === w) { o.tag = plus(n); break; }
   }
-  if ((m = t.match(/(\d{1,2})(?:[:.](\d{2}))?\s*uhr/)) && +m[1] < 24) o.zeit = `${m[1].padStart(2, "0")}:${m[2] ?? "00"}`;
+  const ab = ausMarke(t, "a"), zurueck = ausMarke(t, "r"); if (ab) o.zeit = ab; if (zurueck) o.ende = zurueck;
   if (/autobahn/.test(t)) o.strecke = "autobahn";
   return o;
 }
 
 // "50 % Akku, morgen 100 km, übermorgen um 9 Uhr 230 km" -> { soc, fahrten: [{ km, tag, zeit, ende, strecke }] }
 export function versteheFahrten(text, jetzt) {
-  const KM = /\d+\s*(?:km|kilometer)/gi, TAG = /(heute|morgen|sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|in\s+\S+\s+tag|\d{1,2}\.\s?\d{1,2}\.)/i;
-  const stuecke = text.replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2").split(/[,;\n]|\.\s+(?=\D)|\s(?:und|dann|danach|sowie)\s/i).flatMap((t) => {
+  const KM = /\d+\s*(?:km|kilometer)/gi, TAG = /(heute|übermorgen|morgen|sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|in\s+\S+\s+tag|\d{1,2}\.\s?\d{1,2}\.)/i;
+  const stuecke = markiereZeiten(text.replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2")).split(/[,;\n]|\.\s+(?=\D)|\s(?:und|dann|danach|sowie)\s/i).flatMap((t) => {
     const k = [...t.matchAll(KM)]; if (k.length < 2) return [t];
-    const vorn = TAG.test(t.slice(0, k[0].index)), g = k.slice(1).map((m, i) => (vorn ? k[i].index + k[i][0].length : m.index));   // "morgen 100 km übermorgen 230 km"
+    const vorn = TAG.test(t.slice(0, k[0].index)), g = k.slice(1).map((m, i) => { if (!vorn) return m.index; const e = k[i].index + k[i][0].length, w = t.slice(e, m.index).search(TAG); return w < 0 ? e : e + w; });   // "morgen 100 km bis 17 Uhr übermorgen 230 km"
     return [0, ...g].map((a, i) => t.slice(a, g[i] ?? undefined));
   });
   const o = { fahrten: [] }; let offen = {};
-  for (let t of stuecke) {
-    const z = t.match(/zurück\D{0,20}?(\d{1,2})(?:[:.](\d{2}))?\s*uhr/i), v = {};
-    if (z && +z[1] < 24) { v.ende = `${z[1].padStart(2, "0")}:${z[2] ?? "00"}`; t = t.replace(z[0], ""); }
-    Object.assign(v, verstehe(t, jetzt));
+  for (const t of stuecke) {
+    const v = verstehe(t, jetzt);
     if (v.soc != null) { o.soc = v.soc; delete v.soc; }
     const l = o.fahrten[o.fahrten.length - 1];
     if (v.km != null) { o.fahrten.push({ ...offen, ...v }); offen = {}; }
-    else if (l && Object.keys(v).length && Object.keys(v).every((k) => l[k] == null)) Object.assign(l, v);
+    else if (l && !Object.keys(offen).length && Object.keys(v).length && Object.keys(v).every((k) => l[k] == null)) Object.assign(l, v);
     else Object.assign(offen, v);
   }
   return o;

@@ -71,6 +71,31 @@ function wischen(svg, links, fn) {
   svg.onpointermove = los;
 }
 
+// Dasselbe für den Überblick mit einer Zeile je Tag. fn bekommt die Stunde ab Beginn der Vorschau.
+// Finger: waagerecht wischen wählt, senkrecht rollt die Seite, und erst 10 Punkte über den Rand hinaus wechselt der Tag.
+// Maus: Darüberfahren zeigt die Stunde an. Erst ein Klick hält sie fest, sonst würde der Weg zur Detailgrafik den Tag verstellen.
+function wischenKarte(karte, fn) {
+  let start = null, reihe = null, fest = null, zuletzt, ende = -1e9; const reihen = $$(".reihe", karte);
+  const waehle = (ev, luft) => {
+    const weg = (r) => { const q = r.getBoundingClientRect(); return Math.max(q.top - ev.clientY, ev.clientY - q.bottom, 0); };
+    if (!reihe || weg(reihe) > luft) reihe = reihen.reduce((a, b) => (weg(b) < weg(a) ? b : a));
+    const z = $(".zellen", reihe).getBoundingClientRect(), a = (ev.clientX - z.left) / z.width; if (a < 0 && ev.pointerType === "mouse") return;
+    zuletzt = +reihe.dataset.tag + Math.floor(Math.max(0, Math.min(0.99999, a)) * 24); if (zuletzt !== wahlH) fn(zuletzt);
+  };
+  karte.onpointerdown = (ev) => { start = ev.pointerType === "mouse" ? null : { x: ev.clientX, y: ev.clientY, an: false }; if (start) reihe = ev.target.closest(".reihe"); };
+  karte.onpointermove = (ev) => {
+    if (ev.pointerType === "mouse") { fest ??= wahlH; return waehle(ev, 0); }
+    if (!start) return; const dx = Math.abs(ev.clientX - start.x); if (!start.an && dx > 5 && dx > Math.abs(ev.clientY - start.y)) start.an = true;
+    if (start.an) waehle(ev, 10);
+  };
+  karte.onpointerup = karte.onpointercancel = (ev) => { if (start?.an) ende = ev.timeStamp; start = null; };
+  karte.onpointerleave = (ev) => { if (ev.pointerType !== "mouse") return; if (fest != null && wahlH === zuletzt && fest !== wahlH) fn(fest); fest = null; };
+  karte.onclick = (ev) => {
+    const z = ev.target.closest("[data-h]"), r = ev.target.closest(".reihe"); if (!r || ev.timeStamp - ende < 400) return;   // nach dem Wischen kein Antippen
+    fn(z ? +z.dataset.h : +r.dataset.tag + (wahlH % 24)); if (fest != null) fest = wahlH;
+  };
+}
+
 /* ---------- Seite Preise ---------- */
 function seitePreise() {
   const e = E(), p = preis(), h = stundenMittel(p), st = stufen(h), jh = jetztI >> 2, jetzt = p[jetztI], wort = st(jetzt);
@@ -81,7 +106,7 @@ function seitePreise() {
   <h1>Strom ist gerade ${["günstig", "mittelteuer", "teuer"][wort]}.</h1>
   <p>${diff > 0.5 ? `Am günstigsten wird es ${mitten(spanne(b.a, b.a + 12))}. Dann kostet die Kilowattstunde ${ct(bm)}, also ${ct(diff)} weniger als jetzt (${prognoseSatz(b.a)}).` : `Günstiger wird es in den nächsten Tagen kaum noch. Große Verbraucher kannst du jetzt starten.`}</p>${hinweise()}</section>
   ${e.tarif === "fest" ? tarifVergleich(e, h, jh) : ""}
-  <section class="innen"><h2>Die nächsten Tage auf einen Blick</h2><p class="leise klein" style="margin:6px 0 14px">Jedes Feld ist eine Stunde. Tippe darauf, um sie auszuwählen.</p>
+  <section class="innen"><h2>Die nächsten Tage auf einen Blick</h2><p class="leise klein" style="margin:6px 0 14px">Jedes Feld ist eine Stunde. <span class="mitFinger">Wische darüber oder tippe eine Stunde an.</span><span class="mitMaus">Fahr mit der Maus darüber. Ein Klick hält die Stunde fest.</span></p>
   <div class="karte">${tage().map((t) => {
     const i0 = S.findIndex((s) => s.tag === t) >> 2, pr = S[i0 * 4 + 4].prognose;
     return `<button class="reihe" data-tag="${i0}" aria-pressed="${S[wahlH * 4].tag === t}" aria-label="${tagName(t)}, ${pr ? "Prognose" : "fester Preis"}, im Mittel ${ct(R.mittel(h.slice(i0, i0 + 24)))}"><span><b>${tagName(t, true)}</b>${pr ? "Prognose" : "fest"}</span><div class="zellen">${h.slice(i0, i0 + 24).map((x, j) => `<i data-h="${i0 + j}" class="${i0 + j < jh ? "vorbei" : i0 + j === jh ? "jetzt" : ""}" style="background-color:var(${klasse(x)})"></i>`).join("")}</div></button>`;
@@ -93,7 +118,7 @@ function seitePreise() {
   <section class="innen"><details><summary><b>Alle Werte des Tages</b></summary><div class="scroll" id="tabelle"></div></details></section>
   <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0). Wetter: Deutscher Wetterdienst über Bright Sky. Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung dynamic_energy_fees (MIT-Lizenz). Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
   const male = () => tagBild(p, h, st);
-  seite.onclick = (ev) => { const z = ev.target.closest("[data-h]"), r = ev.target.closest(".reihe"); if (!r) return; wahlH = z ? +z.dataset.h : +r.dataset.tag + (wahlH % 24); male(); };
+  wischenKarte($(".karte"), (k) => { wahlH = k; male(); });
   $("#tagBild").onkeydown = (ev) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[ev.key]; if (d) { ev.preventDefault(); wahlH = Math.max(0, Math.min(h.length - 1, wahlH + d)); male(); } };
   beobachte($("#tagBild"), male);
 }
@@ -147,7 +172,9 @@ function fahrtenOrdnen() {
 }
 function neueFahrt(v = {}) {
   const t = freieTage(), l = Z.fahrten.reduce((m, f) => (f.tag > m ? f.tag : m), ""), n = t.find((x) => x > (l || heute())) ?? t[t.length - 1];
-  return { km: 50, tag: n, zeit: "08:00", ende: "18:00", strecke: "gemischt", ...v };
+  // Späte Abfahrt ohne genannte Rückkehr: drei Stunden später, sonst käme das Auto erst am nächsten Abend zurück
+  const spaet = v.zeit >= "16:00" ? `${String((+v.zeit.slice(0, 2) + 3) % 24).padStart(2, "0")}${v.zeit.slice(2)}` : "18:00";
+  return { km: 50, tag: n, zeit: "08:00", ende: spaet, strecke: "gemischt", ...v };
 }
 function autoRechnung() {
   fahrtenOrdnen(); const e = E(), p = preis("auto"), erlaubt = R.ladeErlaubt(e, S);
@@ -167,7 +194,7 @@ function seiteAuto() {
   if (Z.werte.auto === "keins") { seite.innerHTML = `<section class="kopf"><h1>Kein Elektroauto eingetragen</h1><p>Wenn sich das ändert, trag es unter „Angaben“ ein.</p></section>`; return; }
   fahrtenOrdnen(); erkannt = null; const f = Z.fahrt, altSoc = f.socTs && jetztSek - f.socTs > 12 * 3600;
   seite.innerHTML = `<section class="kopf" id="autoKopf"></section><section class="innen zwei"><div>
-  <h2>Was hast du vor?</h2><div class="feld" style="margin-top:14px"><label for="satz">Sag es in einem Satz</label><textarea id="satz" placeholder="Ich habe 50 % Akku. Morgen 100 km, übermorgen 230 km"></textarea><p class="hilfe" id="satzInfo" role="status">Du kannst auch das Mikrofon deiner Tastatur nutzen.</p><button type="button" class="knopf" id="satzOk" hidden>Übernehmen</button></div>
+  <h2>Was hast du vor?</h2><div class="feld" style="margin-top:14px"><label for="satz">Sag es in einem Satz</label><textarea id="satz" placeholder="Ich habe 50 % Akku. Morgen von 8 bis 17 Uhr 100 km, übermorgen 230 km"></textarea><p class="hilfe" id="satzInfo" role="status">Du kannst auch das Mikrofon deiner Tastatur nutzen.</p><button type="button" class="knopf" id="satzOk" hidden>Übernehmen</button></div>
   <div class="feld"><div class="kopfzeile"><label for="soc">Akkustand jetzt</label><output id="socAus">${f.soc} %</output></div><input type="range" id="soc" min="0" max="100" value="${f.soc}">${altSoc ? `<p class="hilfe">Der Akkustand ist älter als 12 Stunden. Stimmt er noch?</p>` : ""}</div>
   <div class="feld"><h3>Deine Fahrten</h3><p class="hilfe">Kilometer insgesamt, also hin und zurück. „Zurück“ ist die Zeit, ab der das Auto wieder zu Hause laden kann.</p><div id="fahrten"></div><button type="button" class="knopf zart" id="fahrtNeu" style="margin-top:14px">Fahrt hinzufügen</button></div>
   <fieldset class="feld"><legend>Wie soll geladen werden?</legend><div class="wahl">${[["stueck", "Am Stück"], ["bloecke", "In Stundenblöcken"]].map(([v, l]) => radio("weise", v, l, f.weise)).join("")}</div><p class="hilfe">„Am Stück“ heißt: höchstens eine Ladung vor jeder Fahrt. Stundenblöcke sind oft günstiger, dafür muss Auto oder Wallbox mehrere Ladezeiten können.</p></fieldset></div>
