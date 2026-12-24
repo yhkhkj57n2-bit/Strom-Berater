@@ -1,0 +1,76 @@
+// Fragen der Seite "Angaben". wichtig = zählt für den Fortschritt, wenn = nur unter dieser Bedingung zeigen,
+// unbekannt = Knopf "Weiß ich nicht".
+const WN = ["?", "Weiß ich nicht"], JA = [[true, "Ja"], [false, "Nein"]];
+
+// Ungefähre Werte: nutzbarer Akku (kWh), Alltagsverbrauch (kWh/100 km), Ladeleistung an der Wallbox (kW)
+export const AUTOS = [
+  ["Audi Q4 e-tron (77 kWh)", 77, 19, 11], ["BMW i4 eDrive40", 81, 18, 11], ["BMW iX1 xDrive30", 65, 19, 11], ["Cupra Born (58 kWh)", 58, 17, 11],
+  ["Dacia Spring", 25, 14.5, 7], ["Fiat 500e (42 kWh)", 37, 15, 11], ["Hyundai Ioniq 5 (77 kWh)", 74, 19, 11], ["Hyundai Kona (65 kWh)", 65, 17, 11],
+  ["Kia EV3 (81 kWh)", 78, 17, 11], ["Kia EV6 (77 kWh)", 74, 19, 11], ["Mercedes EQA 250+", 70, 18, 11], ["MG4 (64 kWh)", 62, 18, 11],
+  ["Opel Corsa Electric (51 kWh)", 48, 16, 11], ["Polestar 2 Long Range", 79, 18, 11], ["Renault 5 (52 kWh)", 52, 16, 11], ["Skoda Elroq 60", 59, 17, 11],
+  ["Skoda Enyaq 85", 77, 19, 11], ["Tesla Model 3 Hinterrad", 60, 14.5, 11], ["Tesla Model Y Hinterrad", 60, 16, 11], ["Tesla Model Y Long Range", 75, 16.5, 11],
+  ["Volvo EX30 (69 kWh)", 65, 18, 11], ["VW ID.3 Pro (58 kWh)", 58, 17, 11], ["VW ID.4 Pro (77 kWh)", 77, 19, 11], ["VW ID.7 Pro (77 kWh)", 77, 17, 11],
+];
+const dyn = (e, w) => w.tarif !== "fest", hatAuto = (e, w) => w.auto !== "keins";
+export const TEILE = [
+  { id: "zuhause", titel: "Zuhause", text: "Netzentgelte und Konzessionsabgabe hängen vom Wohnort ab.", felder: [
+    { id: "plz", typ: "text", name: "Postleitzahl", muster: "z. B. 01234", art: "numeric", max: 5, wichtig: true, hilfe: "Bestimmt auch, aus welcher Region das Wetter kommt." },
+    { id: "netzbetreiber", typ: "text", name: "Netzbetreiber", muster: "z. B. Netze BW", wichtig: true, unbekannt: true, hilfe: "Steht auf der Stromrechnung. Gemeint ist nicht dein Stromanbieter." },
+    { id: "gemeinde", typ: "wahl", name: "Einwohner in deiner Gemeinde", wichtig: true, opt: [["klein", "bis 25.000"], ["mittel", "bis 100.000"], ["gross", "bis 500.000"], ["metropole", "über 500.000"]], hilfe: "Danach richtet sich die Konzessionsabgabe." },
+  ] },
+  { id: "tarif", titel: "Stromtarif", text: "Aus dem Börsenpreis wird mit diesen Angaben dein Endpreis.", felder: [
+    { id: "tarif", typ: "wahl", name: "Welchen Tarif hast du heute?", wichtig: true, opt: [["dynamisch", "Dynamisch"], ["fest", "Fester Preis"], WN] },
+    { id: "anbieter", typ: "text", name: "Stromanbieter", muster: "z. B. Stadtwerke" },
+    { id: "aufschlag", typ: "zahl", name: "Aufschlag des Anbieters (brutto)", einheit: "ct/kWh", wenn: dyn, hilfe: "Kommt beim dynamischen Tarif auf den Börsenpreis. Steht im Vertrag." },
+    { id: "festpreis", typ: "zahl", name: "Dein Arbeitspreis (brutto)", einheit: "ct/kWh", wichtig: true, wenn: (e, w) => w.tarif === "fest", hilfe: "Die App vergleicht ihn mit einem dynamischen Tarif." },
+    { id: "smartmeter", typ: "wahl", name: "Hast du einen Smart Meter?", wichtig: true, opt: [["ja", "Ja"], ["bestellt", "Bestellt"], ["nein", "Nein"], WN], hilfe: "Gemeint ist ein Zähler, der Daten selbst überträgt. Ein digitaler Zähler allein reicht nicht." },
+  ] },
+  { id: "netz", titel: "Netzentgelt und § 14a", text: "Diese Werte stehen im Preisblatt deines Netzbetreibers. Suche im Internet nach „Preisblatt Netzentgelte Strom“ und dem Namen deines Netzbetreibers. Mit „Weiß ich nicht“ rechnet die App mit Beispielwerten.", felder: [
+    { id: "netzAP", typ: "zahl", name: "Arbeitspreis Netz (netto)", einheit: "ct/kWh", wichtig: true, unbekannt: true, hilfe: "Beispielwert: Netze BW, vorläufig für 2027." },
+    { id: "modul", typ: "wahl", name: "Welches § 14a-Modul hast du?", wichtig: true, opt: [["keins", "Keins"], ["1", "Modul 1"], ["2", "Modul 2"], ["3", "Modul 1 + 3"], WN], hilfe: "Modul 1: fester Rabatt pro Jahr. Modul 2: 60 % weniger Netzentgelt, eigener Zähler nötig. Modul 3: Netzentgelt je nach Uhrzeit, nur zusammen mit Modul 1 und Smart Meter." },
+    { id: "zaehlerAuto", typ: "wahl", name: "Hat die Wallbox einen eigenen Zähler?", opt: JA, wenn: (e, w) => w.modul === "2" },
+    { id: "netzHT", typ: "zahl", name: "Hochtarif (netto)", einheit: "ct/kWh", wenn: (e, w) => w.modul === "3" },
+    { id: "netzNT", typ: "zahl", name: "Niedertarif (netto)", einheit: "ct/kWh", wenn: (e, w) => w.modul === "3" },
+    { id: "fenster", typ: "fenster", name: "Zeitfenster", wenn: (e, w) => w.modul === "3", hilfe: "HT ist Hochtarif, NT ist Niedertarif. In der übrigen Zeit gilt der normale Arbeitspreis." },
+    { id: "quartale", typ: "quartale", name: "In welchen Quartalen gelten die Zeitfenster?", wenn: (e, w) => w.modul === "3" },
+  ] },
+  { id: "auto", titel: "Elektroauto", text: "Die Werte zum Modell sind ungefähr. Prüfe sie bitte und passe sie an.", felder: [
+    { id: "auto", typ: "auto", name: "Modell", wichtig: true },
+    { id: "akku", typ: "zahl", name: "Nutzbare Akkugröße", einheit: "kWh", wenn: hatAuto },
+    { id: "verbrauch", typ: "zahl", name: "Verbrauch bei mildem Wetter", einheit: "kWh/100 km", wenn: hatAuto },
+    { id: "winter", typ: "wahl", name: "Mehrverbrauch bei Kälte einrechnen?", opt: JA, wenn: hatAuto, hilfe: "Annahme: 1 % mehr je Grad unter 20 °C." },
+    { id: "autoKW", typ: "zahl", name: "Das Auto lädt an der Wallbox mit höchstens", einheit: "kW", wenn: hatAuto },
+    { id: "wallbox", typ: "wahl", name: "Leistung der Wallbox", wichtig: true, zahl: true, opt: [[2.3, "Steckdose 2,3 kW"], [3.7, "3,7 kW"], [7.4, "7,4 kW"], [11, "11 kW"], [22, "22 kW"]], wenn: hatAuto },
+    { id: "reserve", typ: "zahl", name: "Reserve bei der Ankunft", einheit: "%", wenn: hatAuto },
+    { id: "verlust", typ: "zahl", name: "Ladeverluste", einheit: "%", wenn: hatAuto, hilfe: "Ein Teil des Stroms geht beim Laden als Wärme verloren." },
+    { id: "laden", typ: "zeiten", name: "Wann steht das Auto werktags zu Hause?", ids: ["ladenWerktagVon", "ladenWerktagBis"], wenn: hatAuto, hilfe: "Leer heißt: immer. Am Wochenende rechnet die App rund um die Uhr." },
+  ] },
+  { id: "pv", titel: "Photovoltaik und Speicher", text: "Wird gespeichert, aber noch nicht mitgerechnet.", felder: [
+    { id: "hatPV", typ: "wahl", name: "Hast du eine Photovoltaikanlage?", wichtig: true, opt: [["ja", "Ja"], ["geplant", "Geplant"], ["nein", "Nein"]] },
+    { id: "pvKWp", typ: "zahl", name: "Größe der Anlage", einheit: "kWp", ohne: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV) },
+    { id: "speicher", typ: "zahl", name: "Batteriespeicher", einheit: "kWh", ohne: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV) },
+    { id: "einspeisung", typ: "zahl", name: "Einspeisevergütung", einheit: "ct/kWh", ohne: true, wenn: (e, w) => w.hatPV === "ja" },
+  ] },
+];
+
+export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], speicher: [0, 200], einspeisung: [0, 60] };
+
+// Liest Angaben aus eingefügtem Text („Angaben kopieren“ auf einem anderen Gerät). Übernommen wird nur, was die App kennt
+// und was gültig ist. Ergebnis: Objekt mit den Werten oder null, wenn der Text keine Angaben enthält.
+export function pruefeAngaben(text) {
+  let x; try { x = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch { return null; }
+  if (!x || typeof x !== "object") return null;
+  const zeit = (v) => v === "" || (typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)), aus = {};
+  const nimm = (id, gut) => { if (Object.hasOwn(x, id) && gut(x[id])) aus[id] = x[id]; };
+  for (const f of TEILE.flatMap((t) => t.felder)) {
+    if (f.unbekannt && x[f.id] === "?") aus[f.id] = "?";
+    else if (f.typ === "wahl") nimm(f.id, (v) => f.opt.some(([o]) => o === v));
+    else if (f.typ === "zahl") nimm(f.id, (v) => typeof v === "number" && v >= (GRENZE[f.id]?.[0] ?? 0) && v <= (GRENZE[f.id]?.[1] ?? 1000));
+    else if (f.typ === "text") nimm(f.id, (v) => typeof v === "string" && v.length <= 80 && (f.id !== "plz" || /^\d{5}$/.test(v)));
+    else if (f.typ === "auto") nimm(f.id, (v) => ["keins", "anderes", ...AUTOS.map((a) => a[0])].includes(v));
+    else if (f.typ === "zeiten") f.ids.forEach((i) => nimm(i, zeit));
+    else if (f.typ === "quartale") nimm(f.id, (v) => Array.isArray(v) && v.length <= 4 && v.every((q) => [1, 2, 3, 4].includes(q)));
+    else if (f.typ === "fenster" && Array.isArray(x.fenster) && x.fenster.length <= 12 && x.fenster.every((w) => ["HT", "NT"].includes(w?.art) && zeit(w.von) && zeit(w.bis))) aus.fenster = x.fenster.map(({ art, von, bis }) => ({ art, von, bis }));
+  }
+  return Object.keys(aus).length ? aus : null;
+}

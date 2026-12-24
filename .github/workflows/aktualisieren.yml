@@ -1,0 +1,81 @@
+name: Preise aktualisieren und App ausliefern
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:            # Zeiten in UTC. Im Winter eine, im Sommer zwei Stunden später in Deutschland.
+    - cron: "23 4 * * *"     # früh: Prognose, die später mit den echten Preisen verglichen wird
+    - cron: "23 12 * * *"    # mittags: neue Börsenpreise für morgen
+    - cron: "53 14 * * *"    # nachmittags: falls die Preise mittags noch fehlten
+
+permissions: {}
+
+concurrency:
+  group: strom-berater
+  cancel-in-progress: false
+
+jobs:
+  daten:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Preise und Wetter holen, Prognose rechnen
+        run: python werkzeuge/prognose.py --rueckblick 7
+        env:
+          OMP_NUM_THREADS: "1"
+      - name: Neue Daten speichern
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add daten
+          git diff --cached --quiet && exit 0
+          git commit -m "Preise und Prognose aktualisiert"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+  app:
+    needs: daten
+    if: ${{ !cancelled() && needs.daten.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Rechentests
+        run: npm test
+      - name: Ist GitHub Pages eingeschaltet?
+        id: pages
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo "an=ja" >> "$GITHUB_OUTPUT"
+          else echo "::warning::GitHub Pages ist noch aus. Einschalten unter Settings, Pages, Source: GitHub Actions."; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: App zusammenstellen
+        run: |
+          mkdir _site
+          cp -r index.html stil.css app.js rechnen.js angaben.js sw.js manifest.webmanifest schrift symbole daten _site/
+      - if: steps.pages.outputs.an == 'ja'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - if: steps.pages.outputs.an == 'ja'
+        uses: actions/deploy-pages@v5

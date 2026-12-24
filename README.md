@@ -1,1 +1,34 @@
 # Strom-Berater
+
+Web-App fürs iPhone: Strompreis-Prognose für die nächsten 5 Tage, umgerechnet auf den eigenen Endpreis mit Steuern, Netzentgelten, Umlagen und § 14a. Sie findet die günstigsten Zeiten, um das Elektroauto für geplante Fahrten zu laden, und prüft laufend, wie gut die Prognose war.
+
+**Stand:** Testbetrieb. Alle Angaben ohne Gewähr. Gilt nur für Deutschland (Preiszone DE-LU).
+
+## Auf dem iPhone einrichten
+
+1. Adresse der App in Safari öffnen.
+2. Auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.
+3. Die App vom Home-Bildschirm öffnen und unter „Angaben“ die eigenen Werte eintragen.
+
+Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
+
+## Aufbau
+
+| Datei | Aufgabe |
+|---|---|
+| `index.html`, `stil.css`, `app.js` | Oberfläche |
+| `rechnen.js` | Endpreis, Ladeplan, Auswertung der Prognose |
+| `angaben.js` | Fragen der Seite „Angaben“ |
+| `sw.js` | Letzter Stand ohne Internet |
+| `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
+| `daten/` | Aktuelle Preise und Archiv der Prognosen |
+| `.github/workflows/aktualisieren.yml` | Rechnet dreimal täglich neu und liefert die App aus |
+
+Tests: `npm test` für die Rechnungen, `npm run test:browser` für die Bedienung (braucht Playwright).
+
+## Quellen
+
+- Börsenpreise: Bundesnetzagentur | SMARD.de, CC BY 4.0, ersatzweise über energy-charts.info
+- Wetter: Deutscher Wetterdienst über Bright Sky
+- Frühere Wettervorhersagen für den Rückblick: Open-Meteo.com, CC BY 4.0, kostenlos nur für nicht kommerzielle Nutzung
+- Schriften: Red Hat Text und Red Hat Display, SIL Open Font License 1.1

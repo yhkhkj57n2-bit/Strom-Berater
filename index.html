@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Strom-Berater</title>
+<meta name="description" content="Strompreis-Prognose für 5 Tage mit Steuern, Netzentgelten und § 14a. Findet die günstigsten Zeiten zum Laden des Elektroautos.">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#07394a">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Strom-Berater">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="symbole/symbol-192.png" type="image/png">
+<link rel="apple-touch-icon" href="symbole/symbol-180.png">
+<link rel="preload" href="schrift/red-hat-text-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="schrift/red-hat-display-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<header><b>Strom-Berater</b><span id="stand">Preise werden geladen</span></header>
+<main id="seite" tabindex="-1"><p class="innen lade">Preise und Wetter werden geladen …</p></main>
+<nav aria-label="Bereiche">
+<a href="#preise"><svg viewBox="0 0 24 24"><path d="M4 20V11M9.3 20V5M14.7 20v-6M20 20V8"/></svg>Preise</a>
+<a href="#auto"><svg viewBox="0 0 24 24"><path d="M3 16v-3.5l2.2-5A2 2 0 0 1 7 6.3h10a2 2 0 0 1 1.8 1.2l2.2 5V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3.5 12h17M6 17v2M18 17v2"/></svg>Auto</a>
+<a href="#prognose"><svg viewBox="0 0 24 24"><path d="M4 4v16h16M7.500 15l3.500-4 3 2.500 5-6.500"/><path d="M15.500 7H19v3.500"/></svg>Prognosequalität</a>
+<a href="#angaben"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Angaben<i id="punkt" hidden></i></a>
+</nav>
+<script type="module" src="app.js"></script>
+</body>
+</html>
