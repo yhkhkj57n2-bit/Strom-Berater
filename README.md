@@ -20,10 +20,15 @@ Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
 | `rechnen.js` | Endpreis, Ladeplan, Auswertung der Prognose |
 | `angaben.js` | Fragen der Seite „Angaben“ |
 | `netzbetreiber.js` | Netzentgelte je Netzbetreiber und Jahr, erzeugt von `werkzeuge/netzbetreiber.py` |
+| `rechtliches.js` | Impressum und Datenschutzerklärung, ohne Kontaktdaten |
 | `sw.js` | Letzter Stand ohne Internet |
 | `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
 | `daten/` | Aktuelle Preise und Archiv der Prognosen |
 | `.github/workflows/aktualisieren.yml` | Rechnet dreimal täglich neu und liefert die App aus |
+
+### Impressum
+
+Name, Anschrift und E-Mail stehen im GitHub-Secret `IMPRESSUM`, eine Angabe je Zeile. Beim Ausliefern schreibt `werkzeuge/impressum.py` sie in `betreiber.json`. So landen sie auf der Seite, aber nicht in der Projekthistorie. Wer die App selbst betreibt, legt ein eigenes Secret an und prüft die Datenschutzerklärung.
 
 ### Netzentgelte erneuern
 

@@ -1,6 +1,7 @@
 import * as R from "./rechnen.js";
 import { TEILE, AUTOS, GRENZE, pruefeAngaben, netzUmziehen } from "./angaben.js";
 import { NETZBETREIBER, NETZ_STAND } from "./netzbetreiber.js";
+import { impressum, datenschutz } from "./rechtliches.js";
 
 const $ = (s, w = document) => w.querySelector(s), $$ = (s, w = document) => [...w.querySelectorAll(s)];
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -11,7 +12,8 @@ const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"], seite = $("#seite");
 
 /* ---------- Speichern: nur auf dem Gerät ---------- */
 const PLATZ = "strom-berater";
-let Z = { ts: 0, werte: {}, fahrt: { soc: 50, km: 200, tag: "", zeit: "08:00", strecke: "gemischt", weise: "stueck" } };
+const anfang = () => ({ ts: 0, werte: {}, fahrt: { soc: 50, km: 200, tag: "", zeit: "08:00", strecke: "gemischt", weise: "stueck" } });
+let Z = anfang();
 try { const x = JSON.parse(localStorage.getItem(PLATZ)); if (x?.werte) Z = { ...Z, ...x, fahrt: { ...Z.fahrt, ...x.fahrt } }; } catch {}
 // Frühere Fassungen kannten nur eine Fahrt (Z.fahrt). Akkustand und Ladeart stehen weiter dort, die Fahrten in Z.fahrten.
 const umziehen = () => { if (!Array.isArray(Z.fahrten)) Z.fahrten = [{ km: Z.fahrt.km, tag: Z.fahrt.tag, zeit: Z.fahrt.zeit || "08:00", ende: "18:00", strecke: Z.fahrt.strecke || "gemischt" }]; };
@@ -418,7 +420,7 @@ function netzTabelle() {
 }
 function seiteAngaben() {
   auf ??= TEILE.find((t) => teilStatus(t)[1])?.id ?? "";
-  seite.innerHTML = `<section class="kopf"><h1>Deine Angaben</h1><p id="fort"></p><div class="balken"><i id="fortB"></i></div><p class="klein" style="margin-top:14px">Deine Angaben bleiben auf diesem Gerät. Niemand sonst kann sie sehen.</p></section>
+  seite.innerHTML = `<section class="kopf"><h1>Deine Angaben</h1><p id="fort"></p><div class="balken"><i id="fortB"></i></div><p class="klein" style="margin-top:14px">Deine Angaben bleiben auf diesem Gerät. Niemand sonst kann sie sehen. <a href="#datenschutz">Mehr zum Datenschutz</a></p></section>
   <section class="innen">${TEILE.map((t, j) => `<details id="t-${t.id}" ${auf === t.id ? "open" : ""}><summary><h2>${esc(t.titel)}</h2><span></span></summary><div><p>${esc(t.text)}</p>${t.felder.map(feldHtml).join("")}<p style="margin-top:22px"><button type="button" class="knopf" data-weiter="${j}">${j < TEILE.length - 1 ? "Weiter zu " + esc(TEILE[j + 1].titel) : "Fertig, Preise ansehen"}</button></p></div></details>`).join("")}
   <div class="stapel" style="margin-top:26px"><button type="button" class="knopf zart" id="kopieren">Angaben kopieren</button> <button type="button" class="knopf zart" id="einfuegen" aria-expanded="false">Angaben einfügen</button> <button type="button" class="knopf zart" id="loeschen">Alle Angaben löschen</button>
   <div id="einfuegeFeld" hidden><label for="einText">Kopierte Angaben hier einfügen</label><textarea id="einText" placeholder="Meine Angaben für den Strom-Berater: …"></textarea><button type="button" class="knopf" id="einOk" style="margin-top:10px">Angaben übernehmen</button></div>
@@ -465,16 +467,21 @@ async function klickAngaben(ev) {
     const w = pruefeAngaben($("#einText").value); if (!w) { $("#einInfo").textContent = "Darin habe ich keine Angaben gefunden. Tippe auf dem anderen Gerät auf „Angaben kopieren“ und füge den ganzen Text ein."; return; }
     Z.werte = w; auf = ""; speichern(); seiteAngaben(); $("#einInfo").textContent = `${Object.keys(w).length} Angaben übernommen.`;
   }
-  if (b.id === "loeschen") { if (Date.now() - sicherLoeschen > 5000) { sicherLoeschen = Date.now(); b.textContent = "Wirklich löschen? Noch einmal tippen"; setTimeout(() => { if (b.isConnected) b.textContent = "Alle Angaben löschen"; }, 5000); } else { sicherLoeschen = 0; Z.werte = {}; auf = null; speichern(); seiteAngaben(); } }
+  if (b.id === "loeschen") { if (Date.now() - sicherLoeschen > 5000) { sicherLoeschen = Date.now(); b.textContent = "Wirklich löschen? Noch einmal tippen"; setTimeout(() => { if (b.isConnected) b.textContent = "Alle Angaben löschen"; }, 5000); } else { sicherLoeschen = 0; Z = anfang(); umziehen(); auf = null; speichern(); seiteAngaben(); } }
 }
 
 /* ---------- Rahmen ---------- */
 let waechter;
 function beobachte(el, fn) { waechter?.disconnect(); let b = 0; waechter = new ResizeObserver(() => { if (el.clientWidth !== b) { b = el.clientWidth; fn(); } }); waechter.observe(el); }
-const SEITEN = { preise: seitePreise, auto: seiteAuto, prognose: seitePrognose, angaben: seiteAngaben };
-const ort = () => { const h = location.hash.slice(1); return h === "rueckblick" ? "prognose" : SEITEN[h] ? h : "preise"; };   // #rueckblick hieß die Seite früher
+let BETREIBER = null, ohnePreise = "";
+const RECHT = { impressum, datenschutz }, SEITEN = { preise: seitePreise, auto: seiteAuto, prognose: seitePrognose, angaben: seiteAngaben, impressum: null, datenschutz: null };
+const ort = () => { const h = location.hash.slice(1); return h === "rueckblick" ? "prognose" : Object.hasOwn(SEITEN, h) ? h : "preise"; };   // #rueckblick hieß die Seite früher
 function zeigen() {
-  if (!D) return; stelleUhr(); const o = ort(); seite.onclick = o === "angaben" ? klickAngaben : null; waechter?.disconnect(); SEITEN[o](); punkt();
+  const o = ort(); seite.onclick = o === "angaben" ? klickAngaben : null; waechter?.disconnect();
+  if (RECHT[o]) seite.innerHTML = RECHT[o](BETREIBER);      // geht auch, wenn keine Preise da sind
+  else if (!D) seite.innerHTML = `<p class="innen lade">${ohnePreise || "Preise und Wetter werden geladen …"}</p>`;
+  else { stelleUhr(); SEITEN[o](); }
+  punkt();
   $$("nav a").forEach((a) => (a.hash === "#" + o ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
 }
 addEventListener("hashchange", () => { zeigen(); scrollTo(0, 0); });
@@ -494,7 +501,9 @@ document.addEventListener("visibilitychange", async () => {
   if (ruhig()) zeigen();
   if (Date.now() - geholt > 10 * 60000 && (await holePreise().catch(() => false))) { ladeArchiv(); if (ruhig()) zeigen(); }
 });
+fetch("betreiber.json", { cache: "no-cache" }).then((r) => r.json()).catch(() => ({})).then((b) => { BETREIBER = b; if (RECHT[ort()]) zeigen(); });
+if (RECHT[ort()]) zeigen();
 try {
   await holePreise(); zeigen(); ladeArchiv();
-} catch { seite.innerHTML = `<p class="innen lade">Die Preise konnten nicht geladen werden. Prüfe die Internetverbindung und öffne die App neu.</p>`; $("#stand").textContent = ""; }
+} catch { ohnePreise = "Die Preise konnten nicht geladen werden. Prüfe die Internetverbindung und öffne die App neu."; $("#stand").textContent = ""; zeigen(); }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});   // zeigt ohne Internet den letzten Stand
