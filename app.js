@@ -44,8 +44,9 @@ const spanne = (a, b) => `${tagName(S[a].tag)}, ${hm(a)} bis ${b % 96 === 0 || b
 const mitten = (t) => t.replace(/^(Heute|Morgen)/, (m) => m.toLowerCase());   // Tagesname mitten im Satz
 const tage = () => [...new Set(S.map((s) => s.tag))];
 const stundenMittel = (p) => Array.from({ length: Math.floor(N / 4) }, (_, h) => R.mittel(p.slice(h * 4, h * 4 + 4)));
-function stufen(h) { const ab = h.slice(jetztI >> 2), a = R.quantil(ab, 0.25), b = R.quantil(ab, 0.75); return (x) => (x <= a ? 0 : x >= b ? 2 : 1); }
-const WORT = ["günstig", "mittel", "teuer"], FARBE = ["var(--billig)", "var(--normal)", "var(--teuer)"], KARTE = ["--g3", "--g2", "--g1", "--mitte", "--t1", "--t2", "--t3"];
+// Eine Farbskala für Überblick, Detailgrafik und Wörter: Rang des Preises unter allen gezeigten Stunden, in sieben gleich großen Gruppen
+const stufen = (sort) => (x) => Math.min(6, Math.floor((sort.findIndex((y) => y >= x - 1e-9) / sort.length) * 7));
+const WORT = ["günstig", "mittel", "teuer"], GRUPPE = [0, 0, 1, 1, 1, 2, 2], KARTE = ["--g3", "--g2", "--g1", "--mitte", "--t1", "--t2", "--t3"];
 
 /* ---------- Bausteine ---------- */
 const wichtige = () => { const e = E(), w = Z.werte; return TEILE.flatMap((t) => t.felder.filter((f) => f.wichtig && (!f.wenn || f.wenn(e, w)))); };
@@ -98,10 +99,9 @@ function wischenKarte(karte, fn) {
 
 /* ---------- Seite Preise ---------- */
 function seitePreise() {
-  const e = E(), p = preis(), h = stundenMittel(p), st = stufen(h), jh = jetztI >> 2, jetzt = p[jetztI], wort = st(jetzt);
+  const e = E(), p = preis(), h = stundenMittel(p), sort = [...h].sort((x, y) => x - y), st = stufen(sort), jh = jetztI >> 2, jetzt = p[jetztI], wort = GRUPPE[st(h[jh])];
   const b = R.bestesFenster(p, 12, { von: jetztI }), bm = b.k / 12, diff = jetzt - bm;
   if (wahlH < 0 || wahlH >= h.length) wahlH = jh;
-  const sort = [...h].sort((x, y) => x - y), klasse = (x) => KARTE[Math.min(6, Math.floor((sort.findIndex((y) => y >= x - 1e-9) / sort.length) * 7))];
   seite.innerHTML = `<section class="kopf"><p>Dein Endpreis jetzt</p><div class="gross">${nf(jetzt)}<small>ct/kWh</small></div>
   <h1>Strom ist gerade ${["günstig", "mittelteuer", "teuer"][wort]}.</h1>
   <p>${diff > 0.5 ? `Am günstigsten wird es ${mitten(spanne(b.a, b.a + 12))}. Dann kostet die Kilowattstunde ${ct(bm)}, also ${ct(diff)} weniger als jetzt (${prognoseSatz(b.a)}).` : `Günstiger wird es in den nächsten Tagen kaum noch. Große Verbraucher kannst du jetzt starten.`}</p>${hinweise()}</section>
@@ -109,11 +109,11 @@ function seitePreise() {
   <section class="innen"><h2>Die nächsten Tage auf einen Blick</h2><p class="leise klein" style="margin:6px 0 14px">Jedes Feld ist eine Stunde. <span class="mitFinger">Wische darüber oder tippe eine Stunde an.</span><span class="mitMaus">Fahr mit der Maus darüber. Ein Klick hält die Stunde fest.</span></p>
   <div class="karte">${tage().map((t) => {
     const i0 = S.findIndex((s) => s.tag === t) >> 2, pr = S[i0 * 4 + 4].prognose;
-    return `<button class="reihe" data-tag="${i0}" aria-pressed="${S[wahlH * 4].tag === t}" aria-label="${tagName(t)}, ${pr ? "Prognose" : "fester Preis"}, im Mittel ${ct(R.mittel(h.slice(i0, i0 + 24)))}"><span><b>${tagName(t, true)}</b>${pr ? "Prognose" : "fest"}</span><div class="zellen">${h.slice(i0, i0 + 24).map((x, j) => `<i data-h="${i0 + j}" class="${i0 + j < jh ? "vorbei" : i0 + j === jh ? "jetzt" : ""}" style="background-color:var(${klasse(x)})"></i>`).join("")}</div></button>`;
+    return `<button class="reihe" data-tag="${i0}" aria-pressed="${S[wahlH * 4].tag === t}" aria-label="${tagName(t)}, ${pr ? "Prognose" : "fester Preis"}, im Mittel ${ct(R.mittel(h.slice(i0, i0 + 24)))}"><span><b>${tagName(t, true)}</b>${pr ? "Prognose" : "fest"}</span><div class="zellen">${h.slice(i0, i0 + 24).map((x, j) => `<i data-h="${i0 + j}" class="${i0 + j < jh ? "vorbei" : i0 + j === jh ? "jetzt" : ""}" style="background-color:var(${KARTE[st(x)]})"></i>`).join("")}</div></button>`;
   }).join("")}</div><div class="stunden"><span></span><span>0</span><span>6</span><span>12</span><span><span>18</span><span>24 Uhr</span></span></div>
   <div class="legende"><span>${ct(sort[0])} <span>${KARTE.map((k) => `<i style="background:var(${k})"></i>`).join("")}</span> ${ct(sort[sort.length - 1])}</span><span><i class="zwahl"></i>ausgewählt&ensp; <i class="zjetzt"></i>jetzt</span></div></section>
   <section class="innen zwei"><div><h2 id="tagTitel"></h2><div class="ablese fest" id="ablese" aria-live="polite"></div><svg class="bild" id="tagBild" tabindex="0" role="img"></svg>
-  <div class="legende"><span>${WORT.map((w, i) => `<i style="background:${FARBE[i]};border-radius:3px;margin-right:6px"></i>${w}&ensp;`).join("")}</span><span id="blass"></span></div></div>
+  <div class="legende woerter">${WORT.map((w, i) => `<span><span>${KARTE.filter((_, j) => GRUPPE[j] === i).map((k) => `<i style="background:var(${k})"></i>`).join("")}</span>${w}</span>`).join("")}<span id="blass"></span></div></div>
   <div><h2 id="teileTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="teileText"></p><dl class="teile eng" id="teile"></dl></div></section>
   <section class="innen"><details><summary><b>Alle Werte des Tages</b></summary><div class="scroll" id="tabelle"></div></details></section>
   <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0). Wetter: Deutscher Wetterdienst über Bright Sky. Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung dynamic_energy_fees (MIT-Lizenz). Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
@@ -134,7 +134,7 @@ function tagBild(p, h, st) {
   let s = ""; for (let v = min; v <= max; v += max - min > 50 ? 20 : 10) s += `<line x1="${L}" x2="${B}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linie)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
   hh.forEach((v, j) => {
     const x = L + j * w + 1, b = Math.min(24, w - 2), o = Math.min(y(v), y(0)), ho = Math.max(1, Math.abs(y(v) - y(0))), k = i0 + j, pr = S[k * 4].prognose, r = Math.min(4, ho, b / 2);
-    s += `<g opacity="${k < jh ? 0.35 : 1}"><path d="M${x},${o + ho}V${o + r}q0,${-r} ${r},${-r}h${b - 2 * r}q${r},0 ${r},${r}V${o + ho}z" fill="${FARBE[st(v)]}" fill-opacity="${pr ? 0.55 : 1}"/>${pr ? `<line x1="${x + b / 2}" x2="${x + b / 2}" y1="${y(hi[j])}" y2="${y(lo[j])}" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1.5"/>` : ""}</g>`;
+    s += `<g data-h="${k}" opacity="${k < jh ? 0.3 : 1}"><path class="saeule" d="M${x},${o + ho}V${o + r}q0,${-r} ${r},${-r}h${b - 2 * r}q${r},0 ${r},${r}V${o + ho}z" fill="var(${KARTE[st(v)]})"/>${pr ? ["var(--bg)", "var(--ink)"].map((f, q) => `<line x1="${x + b / 2}" x2="${x + b / 2}" y1="${y(hi[j])}" y2="${y(lo[j])}" stroke="${f}" stroke-width="${q ? 1.5 : 4}"/>`).join("") : ""}</g>`;
     if (k === wahlH) s += `<rect x="${x - 1}" y="${O - 8}" width="${b + 2}" height="${H - U - O + 8}" rx="4" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
   });
   [0, 6, 12, 18].forEach((j) => (s += `<text x="${L + j * w}" y="${H - 5}">${j} Uhr</text>`));
@@ -147,8 +147,8 @@ function tagBild(p, h, st) {
   $$(".reihe").forEach((r) => r.setAttribute("aria-pressed", $(".an", r) !== null));
   $("#tagTitel").textContent = `${tag} im Detail`;
   $("#blass").textContent = S[i0 * 4].prognose ? "Alle Werte sind Prognose, der Strich zeigt die Spanne" : jh > i0 && jh < i0 + hh.length ? "blasse Balken: schon vorbei" : "";
-  $("#ablese").innerHTML = `<b>${ct(v)}</b><span>${S[i].h} bis ${S[i].h + 1} Uhr, ${WORT[st(v)]}<br>${pr ? `wahrscheinlich ${nf(lo[wahlH - i0], 0)} bis ${nf(hi[wahlH - i0], 0)} ct` : "fester Börsenpreis"}</span>`;
-  $("#tabelle").innerHTML = `<table><tr><th>Uhrzeit</th><th>ct/kWh</th><th>Spanne</th><th></th></tr>${hh.map((x, j) => `<tr><td>${j}–${j + 1}</td><td>${nf(x)}</td><td>${S[(i0 + j) * 4].prognose ? `${nf(lo[j], 0)}–${nf(hi[j], 0)}` : "fest"}</td><td>${WORT[st(x)]}</td></tr>`).join("")}</table>`;
+  $("#ablese").innerHTML = `<b>${ct(v)}</b><span>${S[i].h} bis ${S[i].h + 1} Uhr, ${WORT[GRUPPE[st(v)]]}<br>${pr ? `wahrscheinlich ${nf(lo[wahlH - i0], 0)} bis ${nf(hi[wahlH - i0], 0)} ct` : "fester Börsenpreis"}</span>`;
+  $("#tabelle").innerHTML = `<table><tr><th>Uhrzeit</th><th>ct/kWh</th><th>Spanne</th><th></th></tr>${hh.map((x, j) => `<tr><td>${j}–${j + 1}</td><td>${nf(x)}</td><td>${S[(i0 + j) * 4].prognose ? `${nf(lo[j], 0)}–${nf(hi[j], 0)}` : "fest"}</td><td>${WORT[GRUPPE[st(x)]]}</td></tr>`).join("")}</table>`;
   const e = E(), T = [0, 1, 2, 3].map((j) => R.preisTeile(e, S[i + j], D.boerse[i + j])), m = (k) => R.mittel(T.map((t) => t[k])), stufe = [...new Set(T.map((t) => t.stufe))].filter(Boolean).join(" / ");
   const L2 = [["Börsenpreis" + (pr ? " (Prognose)" : ""), "boerse"], ["Aufschlag des Anbieters", "aufschlag"], ["Netzentgelt" + (stufe ? `, ${stufe}` : ""), "netz"], ["Konzessionsabgabe", "konzession"], ["Umlagen", "umlagen"], ["Stromsteuer", "steuer"], ["Mehrwertsteuer", "mwst"]].map(([n, k]) => [n, m(k)]), g = Math.max(...L2.map((x) => x[1]), 1);
   $("#teileTitel").textContent = `Woraus die ${ct(m("summe"))} bestehen`;

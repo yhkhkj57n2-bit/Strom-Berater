@@ -86,3 +86,4 @@ table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:ta
 .spuren .skala.mitte em{transform:translateX(-50%)}.legende i.kugel{width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:-1px}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--kopf);z-index:9}
 .netz{table-layout:fixed}.netz caption{text-align:left;font-weight:600;padding-bottom:4px}.netz th[scope=row]{border-top:1px solid var(--linie);text-align:left}.netz td,.netz th{vertical-align:top}.netz tr:first-of-type td{border:0}.hilfe a{color:var(--akzent)}
+.saeule{stroke:var(--ink);stroke-opacity:.28}.legende.woerter{gap:6px 14px}.woerter i{width:13px}.woerter span span{margin-left:0}
