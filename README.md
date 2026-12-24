@@ -28,7 +28,7 @@ Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
 
 ### Impressum
 
-Name, Anschrift und E-Mail stehen im GitHub-Secret `IMPRESSUM`, eine Angabe je Zeile. Beim Ausliefern schreibt `werkzeuge/impressum.py` sie in `betreiber.json`. So landen sie auf der Seite, aber nicht in der Projekthistorie. Wer die App selbst betreibt, legt ein eigenes Secret an und prüft die Datenschutzerklärung.
+Name, Anschrift und E-Mail stehen im GitHub-Secret `IMPRESSUM`, eine Angabe je Zeile. Beim Ausliefern schreibt `werkzeuge/impressum.py` sie in `betreiber.json`. So landen sie auf der Seite, aber nicht in der Projekthistorie. Ohne das Secret zeigt die App kein Impressum. Das passt nur, solange sie allein in der Familie genutzt wird. Wer die App öffentlich anbietet, legt ein eigenes Secret an und prüft die Datenschutzerklärung.
 
 ### Netzentgelte erneuern
 

@@ -1,7 +1,7 @@
 import * as R from "./rechnen.js";
 import { TEILE, AUTOS, GRENZE, pruefeAngaben, netzUmziehen } from "./angaben.js";
 import { NETZBETREIBER, NETZ_STAND } from "./netzbetreiber.js";
-import { impressum, datenschutz } from "./rechtliches.js";
+import { impressum, datenschutz, hatKontakt } from "./rechtliches.js";
 
 const $ = (s, w = document) => w.querySelector(s), $$ = (s, w = document) => [...w.querySelectorAll(s)];
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -475,7 +475,7 @@ let waechter;
 function beobachte(el, fn) { waechter?.disconnect(); let b = 0; waechter = new ResizeObserver(() => { if (el.clientWidth !== b) { b = el.clientWidth; fn(); } }); waechter.observe(el); }
 let BETREIBER = null, ohnePreise = "";
 const RECHT = { impressum, datenschutz }, SEITEN = { preise: seitePreise, auto: seiteAuto, prognose: seitePrognose, angaben: seiteAngaben, impressum: null, datenschutz: null };
-const ort = () => { const h = location.hash.slice(1); return h === "rueckblick" ? "prognose" : Object.hasOwn(SEITEN, h) ? h : "preise"; };   // #rueckblick hieß die Seite früher
+const ort = () => { const h = location.hash.slice(1); return h === "rueckblick" ? "prognose" : h === "impressum" && BETREIBER && !hatKontakt(BETREIBER) ? "preise" : Object.hasOwn(SEITEN, h) ? h : "preise"; };   // #rueckblick hieß die Seite früher
 function zeigen() {
   const o = ort(); seite.onclick = o === "angaben" ? klickAngaben : null; waechter?.disconnect();
   if (RECHT[o]) seite.innerHTML = RECHT[o](BETREIBER);      // geht auch, wenn keine Preise da sind
@@ -501,7 +501,7 @@ document.addEventListener("visibilitychange", async () => {
   if (ruhig()) zeigen();
   if (Date.now() - geholt > 10 * 60000 && (await holePreise().catch(() => false))) { ladeArchiv(); if (ruhig()) zeigen(); }
 });
-fetch("betreiber.json", { cache: "no-cache" }).then((r) => r.json()).catch(() => ({})).then((b) => { BETREIBER = b; if (RECHT[ort()]) zeigen(); });
+fetch("betreiber.json", { cache: "no-cache" }).then((r) => r.json()).catch(() => ({})).then((b) => { const da = RECHT[ort()]; BETREIBER = b; $('footer a[href="#impressum"]').hidden = !hatKontakt(b); if (da) zeigen(); });
 if (RECHT[ort()]) zeigen();
 try {
   await holePreise(); zeigen(); ladeArchiv();

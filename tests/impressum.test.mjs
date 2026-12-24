@@ -1,5 +1,5 @@
 import test from "node:test"; import assert from "node:assert/strict"; import { spawnSync } from "node:child_process"; import { mkdtempSync, readFileSync, rmSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path"; import { fileURLToPath } from "node:url";
-import { impressum, datenschutz, vollstaendig } from "../rechtliches.js";
+import { impressum, datenschutz, vollstaendig, hatKontakt } from "../rechtliches.js";
 const SKRIPT = fileURLToPath(new URL("../werkzeuge/impressum.py", import.meta.url));
 function lies(text) {
   const o = mkdtempSync(join(tmpdir(), "impressum-")), z = join(o, "b.json"), r = spawnSync("python3", [SKRIPT, z], { env: { ...process.env, IMPRESSUM: text }, encoding: "utf8" });
@@ -15,8 +15,9 @@ test("Impressum: Fehlendes wird gemeldet, aber nichts Persönliches ausgegeben",
   for (const t of ["Erika Mustermann\nBeispielweg 12a\n01234 Musterstadt\nerika@example.org", "Erika Mustermann\nBeispielweg 12a"]) assert.doesNotMatch(lies(t).aus, /Erika|Beispielweg|Musterstadt|example/);
 });
 test("Impressum und Datenschutz: Entwurf, vollständig, sicher", () => {
+  assert.doesNotMatch(datenschutz({}), /entwurf|verantwortlich ist|Wenn du mir schreibst|Adresse oben|undefined|false/); assert.match(datenschutz(ERIKA), /verantwortlich ist[^]*Wenn du mir schreibst[^]*Adresse oben/); assert.deepEqual([null, {}, lies("").d, lies("Erika").d, ERIKA].map(hatKontakt), [false, false, false, true, true]);
   for (const s of [impressum, datenschutz]) {
-    assert.match(s({}), /id="entwurf"/); assert.match(s({}), /Name, Anschrift, E-Mail/); assert.doesNotMatch(s(null), /entwurf/); assert.doesNotMatch(s(ERIKA), /entwurf|undefined|null/); assert.match(s(ERIKA), /Erika Mustermann<br>Beispielweg 12a<br>01234 Musterstadt/); assert.match(s(ERIKA), /mailto:erika@example\.org/);
+    assert.match(s(lies("Erika Mustermann").d), /id="entwurf"[^]*Straße und Hausnummer, Postleitzahl und Ort, E-Mail/); assert.doesNotMatch(s(null), /entwurf/); assert.doesNotMatch(s(ERIKA), /entwurf|undefined|null/); assert.match(s(ERIKA), /Erika Mustermann<br>Beispielweg 12a<br>01234 Musterstadt/); assert.match(s(ERIKA), /mailto:erika@example\.org/);
     assert.doesNotMatch(s({ ...ERIKA, name: "<img src=x onerror=1>", email: '"><script>' }), /<img|<script/);
   }
 });

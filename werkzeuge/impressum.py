@@ -31,4 +31,7 @@ def lesen(text):
 if __name__ == "__main__":
     d = lesen(os.environ.get("IMPRESSUM", ""))
     pathlib.Path(sys.argv[1]).write_text(json.dumps(d, ensure_ascii=False) + "\n", encoding="utf-8")
-    print("::warning::Impressum unvollstaendig. Im Secret IMPRESSUM fehlt: " + ", ".join(d["fehlt"]) if d["fehlt"] else "Impressum vollstaendig")
+    if not any((d["name"], d["anschrift"], d["email"])):
+        print("Kein Secret IMPRESSUM: Die App zeigt kein Impressum.")
+    else:
+        print("::warning::Impressum unvollstaendig. Im Secret IMPRESSUM fehlt: " + ", ".join(d["fehlt"]) if d["fehlt"] else "Impressum vollstaendig")
