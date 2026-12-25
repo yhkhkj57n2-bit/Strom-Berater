@@ -24,7 +24,8 @@ Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
 | `sw.js` | Letzter Stand ohne Internet |
 | `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
 | `daten/` | Aktuelle Preise und Archiv der Prognosen |
-| `.github/workflows/aktualisieren.yml` | Rechnet dreimal täglich neu und liefert die App aus |
+| `.github/workflows/aktualisieren.yml` | Rechnet um 4:00, 13:30 und 14:30 Uhr neu und liefert die App aus |
+| `werkzeuge/faellig.py` | Prüft, ob ein Rechenlauf fällig ist, und holt fehlende Börsenpreise nach |
 
 ### Impressum
 
@@ -34,7 +35,7 @@ Name, Anschrift und E-Mail stehen im GitHub-Secret `IMPRESSUM`, eine Angabe je Z
 
 Einmal im Jahr, wenn im Dezember die endgültigen Preisblätter erschienen sind, und noch einmal, wenn vorläufige Werte ersetzt wurden. Die Schritte stehen am Anfang von `werkzeuge/netzbetreiber.py`. Das Skript prüft jeden Wert gegen die Regeln der Bundesnetzagentur und schreibt bei einem Fehler nichts.
 
-Tests: `npm test` für die Rechnungen, `npm run test:browser` für die Bedienung (braucht Playwright).
+Tests: `npm test` für die Rechnungen, `python3 -m unittest discover -s tests` für den Zeitplan, `npm run test:browser` für die Bedienung (braucht Playwright).
 
 ## Quellen
 

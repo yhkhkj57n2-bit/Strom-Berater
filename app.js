@@ -16,13 +16,10 @@ const anfang = () => ({ ts: 0, werte: {}, fahrt: { soc: 50, km: 200, tag: "", ze
 let Z = anfang();
 try { const x = JSON.parse(localStorage.getItem(PLATZ)); if (x?.werte) Z = { ...Z, ...x, fahrt: { ...Z.fahrt, ...x.fahrt } }; } catch {}
 // Frühere Fassungen kannten nur eine Fahrt (Z.fahrt). Akkustand und Ladeart stehen weiter dort, die Fahrten in Z.fahrten.
-const umziehen = () => { if (!Array.isArray(Z.fahrten)) Z.fahrten = [{ km: Z.fahrt.km, tag: Z.fahrt.tag, zeit: Z.fahrt.zeit || "08:00", ende: "18:00", strecke: Z.fahrt.strecke || "gemischt" }]; };
+const umziehen = () => { if (!Array.isArray(Z.fahrten)) Z.fahrten = [{ km: Z.fahrt.km, tag: Z.fahrt.tag, zeit: Z.fahrt.zeit || "08:00", ende: "18:00", strecke: Z.fahrt.strecke || "gemischt", ...(Z.fahrt.tag ? {} : { bsp: true }) }]; Z.fahrt.eingabe ??= Z.fahrt.socTs; };
 umziehen(); Z.werte = netzUmziehen(Z.werte);
-function speichern() {
-  Z.ts = Date.now();
-  try { localStorage.setItem(PLATZ, JSON.stringify(Z)); } catch {}
-  punkt();
-}
+const ablegen = () => { try { localStorage.setItem(PLATZ, JSON.stringify(Z)); } catch {} };
+function speichern() { Z.ts = Date.now(); ablegen(); punkt(); }
 
 /* ---------- Daten ---------- */
 let D, S, N, ARCHIV = null, jetztI, jetztSek, alt = false, neuer = false, wahlH = 0;
@@ -35,15 +32,15 @@ function preis(geraet = "", reihe = "boerse") {
 }
 function stelleUhr() {
   const n = Date.now() / 1000, ende = D.start + S.length * D.schritt;
-  alt = n >= ende - 86400 || n < D.start; jetztSek = alt ? D.stand : n; neuer = !alt && n >= D.prognoseAb - 10.5 * 3600 && D.stand < D.prognoseAb - 10.5 * 3600;
+  alt = n >= ende - 86400 || n < D.start; jetztSek = alt ? D.stand : n; neuer = !alt && n >= D.prognoseAb - 11 * 3600;
   jetztI = Math.floor((jetztSek - D.start) / D.schritt);
 }
-const heute = () => S[jetztI].tag, morgen = () => R.ortszeit(jetztSek + 86400).tag;
+const heute = () => S[jetztI].tag, nachbar = (n) => { const d = new Date(heute() + "T12:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }, morgen = () => nachbar(1);
 const hm = (i) => (i >= N ? "24:00" : `${String(S[i].h).padStart(2, "0")}:${String(S[i].min % 60).padStart(2, "0")}`);
 const datum = (tag) => `${+tag.slice(8)}.${+tag.slice(5, 7)}.`;
-const tagName = (tag, kurz) => (tag === heute() ? "Heute" : tag === morgen() ? "Morgen" : `${WT[new Date(tag + "T12:00Z").getUTCDay()]}${kurz ? "" : " " + datum(tag)}`);
+const tagName = (tag, kurz) => (tag === heute() ? "Heute" : tag === morgen() ? "Morgen" : tag === nachbar(-1) ? "Gestern" : `${WT[new Date(tag + "T12:00Z").getUTCDay()]}${kurz ? "" : " " + datum(tag)}`);
 const spanne = (a, b) => `${tagName(S[a].tag)}, ${hm(a)} bis ${b % 96 === 0 || b >= N ? "24:00" : hm(b)} Uhr`;
-const mitten = (t) => t.replace(/^(Heute|Morgen)/, (m) => m.toLowerCase());   // Tagesname mitten im Satz
+const mitten = (t) => t.replace(/^(Heute|Morgen|Gestern)/, (m) => m.toLowerCase());   // Tagesname mitten im Satz
 const tage = () => [...new Set(S.map((s) => s.tag))];
 const stundenMittel = (p) => Array.from({ length: Math.floor(N / 4) }, (_, h) => R.mittel(p.slice(h * 4, h * 4 + 4)));
 // Eine Farbskala für Überblick, Detailgrafik und Wörter: Rang des Preises unter allen gezeigten Stunden, in sieben gleich großen Gruppen
@@ -58,7 +55,7 @@ function punkt() { $("#punkt").hidden = offen() === 0; }
 function hinweise() {
   let h = "";
   if (alt) h += `<div class="hinweis"><b>Diese Vorschau ist abgelaufen</b><p>Sie zeigt den Stand vom ${datum(R.ortszeit(D.stand).tag)} Prüfe die Internetverbindung oder öffne die App später noch einmal.</p></div>`;
-  else if (neuer) h += `<div class="hinweis"><b>Die Börsenpreise für morgen kommen in Kürze</b><p>Bis dahin siehst du für morgen noch die Prognose.</p></div>`;
+  else if (neuer) h += `<div class="hinweis"><b>Die Börsenpreise für morgen fehlen noch</b><p>Sie kommen meist zwischen 13:15 und 14:30 Uhr. Bis dahin siehst du für morgen die Prognose.</p></div>`;
   const o = offen();
   if (o) h += `<div class="hinweis"><b>Noch ${o === 1 ? "fehlt 1 Angabe" : `fehlen ${o} Angaben`}</b><p>Solange rechnet die App mit Beispielwerten.</p><a class="knopf" href="#angaben">Angaben machen</a></div>`;
   return h;
@@ -161,102 +158,146 @@ const temp = () => D.temp[R.REGION(Z.werte.plz)];
 /* ---------- Seite Auto ---------- */
 const STRECKEN = [["gemischt", "Gemischt"], ["stadt", "Stadt"], ["autobahn", "Autobahn"]];
 const freieTage = () => tage().filter((t) => t >= heute());
-const stelle = (tag, zeit) => { const m = R.minuten(zeit), i = S.findIndex((s) => s.tag === tag && s.min >= m); if (i >= 0) return i; const j = S.findIndex((s) => s.tag > tag); return j < 0 ? N : j; };
-// Fahrt mit Index in der Vorschau; endet sie vor der Abfahrt, ist die Rückkehr am nächsten Tag gemeint
+const uhrzeit = (sek) => { const z = R.ortszeit(sek); return `${String(z.h).padStart(2, "0")}:${String(z.min % 60).padStart(2, "0")}`; };
+// Fahrt oder Ladeziel mit Zeitpunkten (von, bis) und Index in der Vorschau. Läuft die Fahrt schon, liegt ab vor jetzt.
 function mitIndex(f, nr) {
-  const zeit = f.zeit || "08:00", ende = f.ende || "18:00", ab = stelle(f.tag, zeit), folge = R.ortszeit(Date.parse(f.tag + "T12:00Z") / 1000 + 86400).tag;
-  return { ...f, nr, ab, zurueck: Math.max(ab + 1, stelle(R.minuten(ende) > R.minuten(zeit) ? f.tag : folge, ende)) };
+  const z = R.zeiten(f), i = (sek) => Math.min(N, Math.ceil((sek - D.start) / D.schritt)), ab = f.ziel == null && z.ab <= jetztSek ? Math.min(i(z.ab), jetztI - 1) : i(z.ab);
+  return { km: 0, strecke: "gemischt", ...f, nr, von: z.ab, bis: z.bis, ab, zurueck: f.ziel != null ? ab : Math.max(ab + 1, i(z.bis)) };
 }
-function fahrtenOrdnen() {
-  const t = freieTage();
-  Z.fahrten.forEach((f) => { if (!f.tag) f.tag = t[Math.min(3, t.length - 1)]; });
-  Z.fahrten = Z.fahrten.filter((f) => f.tag >= S[0].tag && mitIndex(f).zurueck > jetztI);     // vorbei
+// Verbrauch einer Fahrt aus dem Akku in Prozent
+const anteil = (e, f) => (R.fahrtbedarf(e, f, temp()[Math.max(0, Math.min(N - 1, mitIndex(f).ab)) >> 2]).ausAkku / e.akku) * 100;
+/* Beim Öffnen: Vergangene Fahrten und Ladeziele kommen aus der Liste. Der Akkustand wird bis jetzt fortgeschrieben, mit dem Verbrauch
+   der Fahrten und dem Laden nach dem zuletzt gezeigten Plan (Z.plan). Z.notiz erklärt das, bis es bestätigt oder geändert ist. */
+function nachfuehren() {
+  const t = freieTage(), e = E(), f = Z.fahrt;
+  Z.fahrten.forEach((x) => { if (!x.tag) x.tag = t[Math.min(3, t.length - 1)]; }); if (alt) return;
+  if (f.socTs && jetztSek > f.socTs) {
+    const echt = Z.fahrten.filter((x) => x.ziel == null && !x.bsp).map((x) => ({ ...R.zeiten(x), x, p: x.p ?? anteil(e, x) }));
+    const r = R.fortschreiben({ soc: f.soc, seit: f.socTs, ladungen: Z.fahrten.some((x) => x.bsp) ? [] : Z.plan ?? [], fahrten: echt, mindest: Z.plan ? 0 : e.reserve }, jetztSek);
+    const fertig = echt.filter((z) => z.bis <= jetztSek && z.bis > f.socTs), n = { ...Z.notiz, ...(r.gefahren ? { lad: null } : {}) };
+    const lad = r.lad ? { von: n.lad?.von ?? r.lad.von, bis: r.lad.bis, ohne: n.lad?.ohne ?? r.ohne } : n.lad, F = fertig.length ? fertig.map(({ x }) => ({ km: x.km, tag: x.tag })) : n.fahrten ?? [];
+    Z.notiz = F.length || lad ? { fahrten: F, lad: lad ?? null } : null; f.soc = Math.round(r.soc * 100) / 100; f.socTs = Math.round(jetztSek);
+  }
+  Z.fahrten = ordne(Z.fahrten.filter((x) => R.zeiten(x).bis > jetztSek)); ablegen();
+}
+const ordne = (l) => l.map((x) => [R.zeiten(x), x]).sort((a, b) => a[0].ab - b[0].ab || a[0].bis - b[0].bis).map((x) => x[1]);
+function notizBox() {
+  const n = Z.notiz; if (!n) return "";
+  const k = n.fahrten.length, jetzt = nf(Z.fahrt.soc, 0), wann = (s) => `${mitten(tagName(R.ortszeit(s).tag))}, ${uhrzeit(s)} Uhr`, l = n.lad;
+  return `<div class="hinweis" id="notiz"><b>${k ? (k === 1 ? "Fahrt erledigt" : `${k} Fahrten erledigt`) : "Laut Plan geladen"}, Akkustand jetzt ${jetzt} %</b><p>${k ? `${n.fahrten.map((f) => `${tagName(f.tag)} ${nf(f.km, 0)} km`).join(", ")}. ${l ? `Nach der ${k === 1 ? "" : "letzten "}Fahrt waren es ${nf(l.ohne, 0)} %. ` : ""}` : ""}${l ? `Dein Plan sah Laden ab ${wann(l.von)} vor. Hast du doch nicht geladen, ${k ? "" : `waren es ${nf(l.ohne, 0)} %. Dann `}tippe auf „Nicht geladen“.` : "Der Wert ist berechnet. Stimmt er nicht, verschieb unten den Regler."}</p><button type="button" class="knopf" data-notiz="ja">Passt</button>${l ? ` <button type="button" class="knopf" data-notiz="nein">Nicht geladen</button>` : ""}</div>`;
 }
 function neueFahrt(v = {}) {
-  const t = freieTage(), l = Z.fahrten.reduce((m, f) => (f.tag > m ? f.tag : m), ""), n = t.find((x) => x > (l || heute())) ?? t[t.length - 1];
+  const t = freieTage(), l = Z.fahrten.reduce((m, f) => (f.ziel == null && f.tag > m ? f.tag : m), ""), n = t.find((x) => x > (l || heute())) ?? t[t.length - 1];
+  // Heute ohne Uhrzeit: ab der nächsten vollen Stunde, falls 8 Uhr schon vorbei ist
+  const zeit = v.zeit ?? (v.tag === heute() && S[jetztI].h >= 8 ? `${String(Math.min(23, S[jetztI].h + 1)).padStart(2, "0")}:00` : "08:00");
   // Späte Abfahrt ohne genannte Rückkehr: drei Stunden später, sonst käme das Auto erst am nächsten Abend zurück
-  const spaet = v.zeit >= "16:00" ? `${String((+v.zeit.slice(0, 2) + 3) % 24).padStart(2, "0")}${v.zeit.slice(2)}` : "18:00";
-  return { km: 50, tag: n, zeit: "08:00", ende: spaet, strecke: "gemischt", ...v };
+  const spaet = zeit >= "16:00" ? `${String((+zeit.slice(0, 2) + 3) % 24).padStart(2, "0")}${zeit.slice(2)}` : "18:00";
+  return { km: 50, tag: n, ende: spaet, strecke: "gemischt", ...v, zeit };
+}
+function neuesZiel() {
+  const t = freieTage(), belegt = Z.fahrten.filter((f) => f.ziel != null).map((f) => f.tag); return { ziel: 80, tag: t.find((x) => x > heute() && !belegt.includes(x)) ?? t[t.length - 1], zeit: "08:00" };
 }
 function autoRechnung() {
-  fahrtenOrdnen(); const e = E(), p = preis("auto"), erlaubt = R.ladeErlaubt(e, S);
-  const o = { soc: Z.fahrt.soc, fahrten: Z.fahrten.map(mitIndex), weise: Z.fahrt.weise, jetzt: jetztI, temp: temp(), erlaubt }, r = R.fahrtenplan(e, p, o);
+  const e = E(), p = preis("auto"), erlaubt = R.ladeErlaubt(e, S), alle = Z.fahrten.map(mitIndex).filter((f) => f.bis > jetztSek);
+  // Fahrt läuft gerade: Der Plan beginnt mit dem Akkustand bei der Rückkehr
+  const lauf = alle.filter((f) => f.ziel == null && f.von <= jetztSek).map((f) => ({ ...f, rest: (anteil(e, f) * (f.bis - jetztSek)) / (f.bis - f.von) })), soc = Math.max(0, Z.fahrt.soc - lauf.reduce((s, f) => s + f.rest, 0));
+  const o = { soc, fahrten: alle, weise: Z.fahrt.weise, jetzt: jetztI, temp: temp(), erlaubt }, r = R.fahrtenplan(e, p, o);
   // Alternative nur mit schon feststehenden Börsenpreisen, falls die erste Ladung auf der Prognose beruht
   const fest = S.findIndex((s) => s.prognose), erst = r.abschnitte?.find((a) => a.stuecke.length), j = r.abschnitte?.indexOf(erst);
   r.sicher = j === 0 && fest > jetztI && erst.stuecke.some((x) => S[x.i].prognose) ? R.fahrtenplan(e, p, { ...o, erlaubtErster: (i) => i < fest && erlaubt(i) }) : null;
-  return { ...r, e, p };
+  if (!alt) {      // für nachfuehren()
+    Z.plan = r.abschnitte ? r.stuecke.map((x) => [D.start + x.i * D.schritt, Math.round(((x.kwh * (1 - e.verlust / 100)) / e.akku) * 1e5) / 1e3]) : null;
+    alle.forEach((f) => { if (f.ziel == null) Z.fahrten[f.nr].p = Math.round(anteil(e, f) * 100) / 100; }); ablegen();
+  }
+  return { ...r, e, p, lauf, socRueck: soc, vorbei: Z.fahrten.length - alle.length };
 }
-const feldFahrt = (f, j) => `<fieldset class="fahrt" data-j="${j}"><legend class="kopfzeile"><span>Fahrt ${j + 1}</span></legend><button type="button" class="weg" data-fahrtweg="${j}" aria-label="Fahrt ${j + 1} entfernen">×</button>
+const tagWahl = (f, j) => `<div><label for="tag${j}">Tag</label><select id="tag${j}" data-n="tag">${[...new Set([f.tag, ...freieTage()])].sort().map((t) => `<option value="${esc(t)}" ${t === f.tag ? "selected" : ""}>${tagName(t)}</option>`).join("")}</select></div>`;
+const feldZiel = (f, j) => `<fieldset class="fahrt" data-j="${j}"><legend class="kopfzeile"><span>Ladeziel</span></legend><button type="button" class="weg" data-fahrtweg="${j}" aria-label="Ladeziel entfernen">×</button>
+  <div class="nebenein"><div><label for="ziel${j}">Akkustand</label><span class="mitein"><input id="ziel${j}" data-n="ziel" inputmode="numeric" value="${esc(f.ziel)}"><em>%</em></span></div>
+  ${tagWahl(f, j)}<div><label for="zeit${j}">Bis</label><input id="zeit${j}" data-n="zeit" type="time" value="${esc(f.zeit)}"></div></div></fieldset>`;
+const fahrtNr = (j) => Z.fahrten.slice(0, j + 1).filter((f) => f.ziel == null).length;
+const feldFahrt = (f, j) => (f.ziel != null ? feldZiel(f, j) : `<fieldset class="fahrt" data-j="${j}"><legend class="kopfzeile"><span>${f.bsp ? "Beispielfahrt" : `Fahrt ${fahrtNr(j)}`}</span></legend><button type="button" class="weg" data-fahrtweg="${j}" aria-label="Fahrt ${fahrtNr(j)} entfernen">×</button>
   <div class="nebenein"><div><label for="km${j}">Kilometer</label><span class="mitein"><input id="km${j}" data-n="km" inputmode="numeric" value="${esc(roh(f.km))}"><em>km</em></span></div>
-  <div><label for="tag${j}">Tag</label><select id="tag${j}" data-n="tag">${[...new Set([f.tag, ...freieTage()])].sort().map((t) => `<option value="${esc(t)}" ${t === f.tag ? "selected" : ""}>${tagName(t)}</option>`).join("")}</select></div>
+  ${tagWahl(f, j)}
   <div><label for="zeit${j}">Abfahrt</label><input id="zeit${j}" data-n="zeit" type="time" value="${esc(f.zeit)}"></div><div><label for="ende${j}">Zurück</label><input id="ende${j}" data-n="ende" type="time" value="${esc(f.ende)}"></div></div>
-  <label for="str${j}" class="nurlese">Art der Strecke</label><select id="str${j}" data-n="strecke">${STRECKEN.map(([v, l]) => `<option value="${v}" ${v === f.strecke ? "selected" : ""}>${l}</option>`).join("")}</select></fieldset>`;
+  <label for="str${j}" class="nurlese">Art der Strecke</label><select id="str${j}" data-n="strecke">${STRECKEN.map(([v, l]) => `<option value="${v}" ${v === f.strecke ? "selected" : ""}>${l}</option>`).join("")}</select></fieldset>`);
 let erkannt = null;
 function seiteAuto() {
   if (Z.werte.auto === "keins") { seite.innerHTML = `<section class="kopf"><h1>Kein Elektroauto eingetragen</h1><p>Wenn sich das ändert, trag es unter „Angaben“ ein.</p></section>`; return; }
-  fahrtenOrdnen(); erkannt = null; const f = Z.fahrt, altSoc = f.socTs && jetztSek - f.socTs > 12 * 3600;
+  nachfuehren(); erkannt = null; const f = Z.fahrt, altSoc = f.eingabe && jetztSek - f.eingabe > 12 * 3600;
   seite.innerHTML = `<section class="kopf" id="autoKopf"></section><section class="innen zwei"><div>
-  <h2>Was hast du vor?</h2><div class="feld" style="margin-top:14px"><label for="satz">Sag es in einem Satz</label><textarea id="satz" placeholder="Ich habe 50 % Akku. Morgen von 8 bis 17 Uhr 100 km, übermorgen 230 km"></textarea><p class="hilfe" id="satzInfo" role="status">Du kannst auch das Mikrofon deiner Tastatur nutzen.</p><button type="button" class="knopf" id="satzOk" hidden>Übernehmen</button></div>
-  <div class="feld"><div class="kopfzeile"><label for="soc">Akkustand jetzt</label><output id="socAus">${f.soc} %</output></div><input type="range" id="soc" min="0" max="100" value="${f.soc}">${altSoc ? `<p class="hilfe">Der Akkustand ist älter als 12 Stunden. Stimmt er noch?</p>` : ""}</div>
-  <div class="feld"><h3>Deine Fahrten</h3><p class="hilfe">Kilometer insgesamt, also hin und zurück. „Zurück“ ist die Zeit, ab der das Auto wieder zu Hause laden kann.</p><div id="fahrten"></div><button type="button" class="knopf zart" id="fahrtNeu" style="margin-top:14px">Fahrt hinzufügen</button></div>
+  <h2>Was hast du vor?</h2><div class="feld" style="margin-top:14px"><label for="satz">Sag es in einem Satz</label><textarea id="satz" placeholder="Ich habe 50 % Akku. Morgen von 8 bis 17 Uhr 100 km. Übermorgen um 8 Uhr 70 % Ladestand"></textarea><p class="hilfe" id="satzInfo" role="status">Du kannst auch das Mikrofon deiner Tastatur nutzen.</p><button type="button" class="knopf" id="satzOk" hidden>Übernehmen</button></div>
+  <div class="feld"><div class="kopfzeile"><label for="soc">Akkustand jetzt</label><output id="socAus">${nf(f.soc, 0)} %</output></div><input type="range" id="soc" min="0" max="100" value="${Math.round(f.soc)}">${altSoc ? `<p class="hilfe" id="socAlt">Zuletzt eingetragen: ${mitten(tagName(R.ortszeit(f.eingabe).tag))}, ${uhrzeit(f.eingabe)} Uhr. Stimmt der Wert noch?</p>` : ""}</div>
+  <div class="feld"><h3>Deine Fahrten und Ladeziele</h3><p class="hilfe">Kilometer insgesamt, also hin und zurück. „Zurück“ ist die Zeit, ab der das Auto wieder zu Hause laden kann. Nach der Rückkehr verschwindet die Fahrt, und der Akkustand wird angepasst.</p><div id="fahrten"></div><button type="button" class="knopf zart" id="fahrtNeu" style="margin-top:14px">Fahrt hinzufügen</button> <button type="button" class="knopf zart" id="zielNeu" style="margin-top:14px">Ladeziel hinzufügen</button></div>
   <fieldset class="feld"><legend>Wie soll geladen werden?</legend><div class="wahl">${[["stueck", "Am Stück"], ["bloecke", "In Stundenblöcken"]].map(([v, l]) => radio("weise", v, l, f.weise)).join("")}</div><p class="hilfe">„Am Stück“ heißt: höchstens eine Ladung vor jeder Fahrt. Stundenblöcke sind oft günstiger, dafür muss Auto oder Wallbox mehrere Ladezeiten können.</p></fieldset></div>
   <div id="autoRechts"><h2>Dein Fahrplan</h2><ul class="plan" id="fahrplan" style="margin-top:6px"></ul><div id="autoGrafik"><h3 style="margin-top:22px">Preis und Ladezeiten</h3><div class="ablese fest" id="autoAblese"></div><svg class="bild" id="autoBild" role="img" tabindex="0"></svg><div class="legende"><span><i class="f1" style="border-radius:3px;margin-right:6px"></i>Laden&ensp;</span><span><i style="background:var(--linie);border-radius:3px;margin-right:6px"></i>unterwegs&ensp;</span><span>graues Band: Spanne der Prognose</span></div>
-  <h3 style="margin-top:22px">Akkustand</h3><svg class="bild" id="akkuBild" role="img" style="margin-top:8px"></svg></div><div id="autoTexte" class="stapel" style="margin-top:20px"></div></div></section>`;
-  const neu = () => { speichern(); autoZeigen(); }, liste = () => ($("#fahrten").innerHTML = Z.fahrten.map(feldFahrt).join(""));
-  const setzeSoc = (v) => { f.soc = v; f.socTs = Math.round(jetztSek); $("#soc").value = v; $("#socAus").textContent = v + " %"; };
+  <h3 style="margin-top:22px">Akkustand</h3><p class="klein leise" id="zielLegende" hidden>Kreis: dein Ladeziel</p><svg class="bild" id="akkuBild" role="img" style="margin-top:8px"></svg></div><div id="autoTexte" class="stapel" style="margin-top:20px"></div></div></section>`;
+  const neu = () => { f.socTs ??= Math.round(jetztSek); speichern(); autoZeigen(); }, liste = () => ($("#fahrten").innerHTML = Z.fahrten.map(feldFahrt).join(""));
+  const setzeSoc = (v) => { f.soc = v; f.socTs = f.eingabe = Math.round(jetztSek); Z.notiz = null; $("#soc").value = Math.round(v); $("#socAus").textContent = nf(v, 0) + " %"; $("#socAlt")?.remove(); };
   liste();
   $("#soc").oninput = (ev) => { setzeSoc(+ev.target.value); neu(); };
-  $("#fahrten").oninput = (ev) => { const n = ev.target.dataset.n, j = ev.target.closest(".fahrt").dataset.j; Z.fahrten[j][n] = n === "km" ? Math.min(3000, Math.max(0, parseFloat(ev.target.value.replace(",", ".")) || 0)) : ev.target.value || { zeit: "08:00", ende: "18:00" }[n]; neu(); };
+  $("#autoKopf").onclick = (ev) => { const n = ev.target.dataset?.notiz; if (n) { setzeSoc(n === "nein" ? Z.notiz.lad.ohne : f.soc); neu(); $("#soc").focus({ preventScroll: true }); } };
+  $("#fahrten").oninput = (ev) => { const n = ev.target.dataset.n, feld = ev.target.closest(".fahrt"), j = +feld.dataset.j, max = { km: 3000, ziel: 100 }[n]; if (Z.fahrten[j].bsp) { delete Z.fahrten[j].bsp; $("legend span", feld).textContent = `Fahrt ${fahrtNr(j)}`; }
+    Z.fahrten[j][n] = max ? Math.min(max, Math.max(0, parseFloat(ev.target.value.replace(",", ".")) || 0)) : ev.target.value || { zeit: "08:00", ende: "18:00" }[n]; neu(); };
   $("#fahrten").onclick = (ev) => { const b = ev.target.closest("[data-fahrtweg]"); if (b) { Z.fahrten.splice(+b.dataset.fahrtweg, 1); liste(); neu(); $("#fahrtNeu").focus(); } };
   $("#fahrtNeu").onclick = () => { Z.fahrten.push(neueFahrt()); liste(); neu(); $(`#km${Z.fahrten.length - 1}`)?.select(); };
+  $("#zielNeu").onclick = () => { Z.fahrten.push(neuesZiel()); liste(); neu(); $(`#ziel${Z.fahrten.length - 1}`)?.select(); };
   $$("input[name=weise]").forEach((r) => (r.onchange = () => { f.weise = r.value; neu(); }));
   $("#satz").oninput = (ev) => {
-    const v = R.versteheFahrten(ev.target.value, jetztSek), da = freieTage(), ok = v.fahrten.filter((x) => !x.tag || da.includes(x.tag)), weg = v.fahrten.length - ok.length, t = [];
-    let l = heute(); ok.forEach((x) => { x.tag ??= da.find((d) => d > l) ?? da[da.length - 1]; l = x.tag; });      // ohne Tag: der nächste nach der vorigen Fahrt
-    if (v.soc != null) t.push(v.soc + " % Akku"); ok.forEach((x) => t.push(`${tagName(x.tag)}${x.zeit ? ` ${x.zeit} Uhr` : ""} ${nf(x.km, 0)} km${x.ende ? `, zurück ${x.ende} Uhr` : ""}`));
-    erkannt = t.length ? { soc: v.soc, fahrten: ok } : null; $("#satzOk").hidden = !erkannt;
-    $("#satzInfo").textContent = (t.length ? "Verstanden: " + t.join("; ") + "." : ev.target.value ? "Nenne Akkustand, Kilometer und Tag." : "Du kannst auch das Mikrofon deiner Tastatur nutzen.") + (weg ? ` ${weg === 1 ? "Eine Fahrt liegt" : weg + " Fahrten liegen"} außerhalb der Vorschau.` : "");
+    const v = R.versteheFahrten(ev.target.value, jetztSek), da = freieTage(), text = (x) => `${tagName(x.tag)}${x.zeit ? ` ${x.zeit} Uhr` : ""} ${x.ziel != null ? `Ladeziel ${x.ziel} %` : `${nf(x.km, 0)} km`}${x.ende ? `, zurück ${x.ende} Uhr` : ""}`, t = [], neue = [], ok = [];
+    let l = heute(); v.fahrten.forEach((x) => { x.tag ??= da.find((d) => d > l) ?? da[da.length - 1]; if (x.ziel == null) l = x.tag; const n = x.ziel != null ? { ...x } : neueFahrt(x); if (da.includes(x.tag) && R.zeiten(n).bis > jetztSek) { neue.push(n); ok.push(x.tag === heute() ? { ...x, zeit: n.zeit } : x); } });      // ohne Tag: der nächste nach der vorigen Fahrt
+    // Vorhandenes bleibt stehen. Nur was sich mit dem Neuen überschneidet, wird ersetzt.
+    const weg = v.fahrten.length - ok.length, raus = Z.fahrten.filter((d) => !d.bsp && neue.some((n) => R.ersetzt(n, d))), bleibt = Z.fahrten.filter((d) => !d.bsp && !raus.includes(d)).length;
+    if (v.soc != null) t.push(v.soc + " % Akku"); ok.forEach((x) => t.push(text(x)));
+    erkannt = t.length ? { soc: v.soc, neue, raus } : null; $("#satzOk").hidden = !erkannt;
+    $("#satzInfo").textContent = [t.length ? "Verstanden: " + t.join("; ") + "." : ev.target.value ? (v.ohneZeit != null || weg ? "" : "Nenne Kilometer und Tag, den Akkustand oder ein Ladeziel mit Uhrzeit.") : "Du kannst auch das Mikrofon deiner Tastatur nutzen.",
+      v.ohneZeit != null ? `Bis wann soll der Akku ${v.ohneZeit} % haben? Nenne Tag und Uhrzeit.` : "", raus.length ? `Ersetzt: ${raus.map((x) => text({ ...x, ende: null })).join("; ")}.` : "", neue.length && bleibt ? (bleibt === 1 ? "Der andere Eintrag bleibt." : `Die anderen ${bleibt} Einträge bleiben.`) : "",
+      weg ? `${weg === 1 ? "Ein Eintrag ist" : weg + " Einträge sind"} schon vorbei oder außerhalb der Vorschau.` : ""].filter(Boolean).join(" ");
   };
-  $("#satzOk").onclick = () => { if (!erkannt) return; if (erkannt.soc != null) setzeSoc(erkannt.soc); if (erkannt.fahrten.length) { Z.fahrten = []; erkannt.fahrten.forEach((x) => Z.fahrten.push(neueFahrt(x))); } $("#satz").value = ""; $("#satzOk").hidden = true; $("#satzInfo").textContent = "Übernommen."; erkannt = null; liste(); neu(); };
+  $("#satzOk").onclick = () => { if (!erkannt) return; const { soc, neue, raus } = erkannt; if (soc != null) setzeSoc(soc); if (neue.length) Z.fahrten = ordne([...Z.fahrten.filter((d) => !d.bsp && !raus.includes(d)), ...neue]); $("#satz").value = ""; $("#satzOk").hidden = true; $("#satzInfo").textContent = "Übernommen."; erkannt = null; liste(); neu(); };
   beobachte($("#autoBild"), () => autoBild()); autoZeigen();
 }
 const radio = (name, v, l, ist) => `<label><input type="radio" name="${name}" id="${name}-${esc(v)}" value="${esc(v)}" ${String(ist) === String(v) ? "checked" : ""}><span>${esc(l)}</span></label>`;
 let AR;
 const kwText = (k) => nf(k, k % 1 ? 1 : 0) + " kW", uhr1 = (i) => (i >= N ? "nach der Vorschau" : `${tagName(S[i].tag)}, ${hm(i)} Uhr`);
 function autoZeigen() {
-  AR = autoRechnung(); const { e, F, fehler, bei, abschnitte, kosten, sofort, sicher, stuecke } = AR, k = $("#autoKopf"), hin = hinweise(), T = [];
+  AR = autoRechnung(); const { e, F, fehler, bei, abschnitte, kosten, sofort, sicher, stuecke } = AR, k = $("#autoKopf"), hin = notizBox() + hinweise(), T = [], nz = F.filter((f) => f.ziel != null).length, nfa = F.length - nz;
+  const alles = nz && nfa ? "alle Fahrten und Ladeziele" : nz ? (nz === 1 ? "das Ladeziel" : `alle ${nz} Ladeziele`) : nfa === 1 ? "die Fahrt" : `alle ${nfa} Fahrten`;
   $("#autoGrafik").hidden = !abschnitte || !F.length;
   if (!F.length) k.innerHTML = `<h1>Plane deine nächste Fahrt.</h1><p>Schreib unten, was du vorhast, oder füge eine Fahrt hinzu.</p>${hin}`;
+  else if (fehler === "ueberschneidung" && F[bei].ziel != null) k.innerHTML = `<h1>Ladeziel während einer Fahrt</h1><p>${uhr1(F[bei].ab)} ist das Auto noch unterwegs. Ändere das Ladeziel oder die Fahrt.</p>${hin}`;
   else if (fehler === "ueberschneidung") k.innerHTML = `<h1>Zwei Fahrten überschneiden sich.</h1><p>Die Fahrt ${mitten(uhr1(F[bei].ab))} beginnt, bevor das Auto von der vorigen zurück ist. Ändere Abfahrt oder Rückkehr.</p>${hin}`;
-  else if (fehler) k.innerHTML = `<h1>Die Ladezeit reicht nicht.</h1><p>Für die Fahrt ${mitten(uhr1(F[bei].ab))} brauchst du ${nf(AR.noetig, 0)} % Akku. Bis dahin sind mit ${kwText(AR.kw)} nur ${nf(AR.moeglich, 0)} % möglich. Fahr später los, lade unterwegs oder prüfe die Ladezeiten unter „Angaben“.</p>${hin}`;
-  else if (!stuecke.length) k.innerHTML = `<h1>Du musst nicht laden.</h1><p>Für ${F.length === 1 ? "die Fahrt" : `alle ${F.length} Fahrten`} reicht dein Akku. Am Ende bleiben ${nf(abschnitte.at(-1).socNach, 0)} %.</p>${hin}`;
+  else if (fehler) k.innerHTML = `<h1>Die Ladezeit reicht nicht.</h1><p>Für ${F[bei].ziel != null ? "das Ladeziel" : "die Fahrt"} ${mitten(uhr1(F[bei].ab))} brauchst du ${nf(AR.noetig, 0)} % Akku. Bis dahin sind mit ${kwText(AR.kw)} nur ${nf(AR.moeglich, 0)} % möglich. ${F[bei].ziel != null ? "Wähle ein kleineres Ziel oder mehr Zeit," : "Fahr später los, lade unterwegs"} oder prüfe die Ladezeiten unter „Angaben“.</p>${hin}`;
+  else if (!stuecke.length) k.innerHTML = `<h1>Du musst nicht laden.</h1><p>Für ${alles} reicht dein Akku. Am Ende bleiben ${nf(abschnitte.at(-1).socNach, 0)} %.</p>${hin}`;
   else {
     const bl = R.bloecke(stuecke), spart = sofort != null ? sofort - kosten : 0, kwh = stuecke.reduce((s, x) => s + x.kwh, 0);
     k.innerHTML = `<p>${bl.length > 1 ? "Lade dein Auto zuerst" : "Lade dein Auto"}</p><h1>${spanne(bl[0].von, bl[0].bis)}</h1>
-    <div class="zahlen" style="margin:18px 0 0"><div><b>${euro(kosten)}</b><span>${F.length > 1 ? `für alle ${F.length} Fahrten` : "Ladekosten"}</span></div>${spart > 0.005 ? `<div><b>${euro(spart)}</b><span>gespart gegenüber sofort laden</span></div>` : ""}<div><b>${nf(kwh)} kWh</b><span>in ${bl.length === 1 ? "einer Ladung" : `${bl.length} Ladungen`}, zusammen ${dauer(kwh / AR.kw)}</span></div></div>${hin}`;
+    <div class="zahlen" style="margin:18px 0 0"><div><b>${euro(kosten)}</b><span>${F.length > 1 ? `für ${alles}` : "Ladekosten"}</span></div>${spart > 0.005 ? `<div><b>${euro(spart)}</b><span>gespart gegenüber sofort laden</span></div>` : ""}<div><b>${nf(kwh)} kWh</b><span>in ${bl.length === 1 ? "einer Ladung" : `${bl.length} Ladungen`}, zusammen ${dauer(kwh / AR.kw)}</span></div></div>${hin}`;
   }
-  const L = [];
+  const L = AR.lauf.map((f) => [-1, `<li><b>Gerade unterwegs</b><strong>${nf(f.km, 0)} km</strong><span>Rückkehr ${f.zurueck >= N ? "" : mitten(uhr1(f.zurueck)) + " "}mit etwa ${nf(AR.socRueck, 0)} %</span></li>`]);
   F.forEach((f, j) => {
     const a = abschnitte?.[j];
     if (a?.stuecke.length) { let v = a.socVon; const bl = R.bloecke(a.stuecke); for (const b of bl) { const st = a.stuecke.filter((x) => x.i >= b.von && x.i < b.bis), g = st.reduce((s, x) => s + x.kwh, 0), n = b === bl.at(-1) ? a.socBis : Math.min(100, v + ((g * (1 - e.verlust / 100)) / e.akku) * 100); L.push([b.von, `<li><b><i class="f1 marke"></i>Laden: ${mitten(spanne(b.von, b.bis))}</b><strong>${euro(R.kostenVon(st, AR.p))}</strong><span>von ${nf(v, 0)} auf ${nf(n, 0)} %, ${nf(g)} kWh für je ${ct((R.kostenVon(st, AR.p) / g) * 100)}${S[b.von].prognose ? " (Prognose)" : ""}</span></li>`]); v = n; } }
-    L.push([f.ab, `<li><b>Fahrt: ${mitten(uhr1(f.ab))}</b><strong>${nf(f.km, 0)} km</strong><span>${a ? `Start mit ${nf(a.socBis, 0)} %, Rückkehr ${f.zurueck >= N ? "" : `${S[f.zurueck].tag === S[f.ab].tag ? "" : mitten(tagName(S[f.zurueck].tag)) + " "}${hm(f.zurueck)} Uhr `}mit ${nf(a.socNach, 0)} %` : `braucht ${nf(f.fahrt, 0)} kWh`}${f.unterwegs > 0.5 ? `. Unterwegs etwa ${nf(f.unterwegs, 0)} kWh nachladen` : ""}</span></li>`]);
+    if (f.ziel != null) L.push([f.ab, `<li><b>Ladeziel: ${mitten(uhr1(f.ab))}</b><strong>${nf(f.ziel, 0)} %</strong><span>${a ? `Akkustand dann ${nf(a.socBis, 0)} %` : "noch nicht erreichbar"}</span></li>`]);
+    else L.push([f.ab, `<li><b>Fahrt: ${mitten(uhr1(f.ab))}</b><strong>${nf(f.km, 0)} km</strong><span>${a ? `Start mit ${nf(a.socBis, 0)} %, Rückkehr ${f.zurueck >= N ? "" : `${S[f.zurueck].tag === S[f.ab].tag ? "" : mitten(tagName(S[f.zurueck].tag)) + " "}${hm(f.zurueck)} Uhr `}mit ${nf(a.socNach, 0)} %` : `braucht ${nf(f.fahrt, 0)} kWh`}${f.unterwegs > 0.5 ? `. Unterwegs etwa ${nf(f.unterwegs, 0)} kWh nachladen` : ""}</span></li>`]);
   });
   $("#fahrplan").innerHTML = L.map((x) => x[1]).join("") || `<li><span>Noch keine Fahrt geplant.</span></li>`;
   if (AR.ausweich) T.push(`<div class="hinweis"><b>Am Stück passt es nicht</b><p>Die Ladezeiten sind dafür zu kurz. Der Plan verteilt das Laden deshalb auf mehrere Blöcke.</p></div>`);
   if (sicher?.abschnitte && sicher.kosten - kosten > 0.05) {
     const lo = R.kostenVon(stuecke, preis("auto", "tief")), hi = R.kostenVon(stuecke, preis("auto", "hoch")), sb = R.bloecke(sicher.abschnitte[0].stuecke);
-    T.push(`<div class="hinweis"><b>Warten lohnt sich wahrscheinlich</b><p>Die erste Ladezeit beruht auf der Prognose. Alle Ladungen kosten wahrscheinlich zwischen ${euro(lo)} und ${euro(hi)}. Wenn du vor der ersten Fahrt nur feste Börsenpreise nutzen willst, lade ${sb.length === 1 ? mitten(spanne(sb[0].von, sb[0].bis)) : `in ${sb.length} Blöcken ab ${mitten(uhr1(sb[0].von))}`}. Dann kostet alles zusammen etwa ${euro(sicher.kosten)}. Neue Börsenpreise kommen täglich gegen 13 Uhr.</p></div>`);
+    T.push(`<div class="hinweis"><b>Warten lohnt sich wahrscheinlich</b><p>Die erste Ladezeit beruht auf der Prognose. Alle Ladungen kosten wahrscheinlich zwischen ${euro(lo)} und ${euro(hi)}. Wenn du ${F[0].ziel != null ? "bis zum ersten Ladeziel" : "vor der ersten Fahrt"} nur feste Börsenpreise nutzen willst, lade ${sb.length === 1 ? mitten(spanne(sb[0].von, sb[0].bis)) : `in ${sb.length} Blöcken ab ${mitten(uhr1(sb[0].von))}`}. Dann kostet alles zusammen etwa ${euro(sicher.kosten)}. Neue Börsenpreise kommen meist zwischen 13:15 und 14:30 Uhr.</p></div>`);
   }
   if (abschnitte?.some((a) => a.stuecke.length && a.socBis > 80.5)) T.push(`<p class="klein leise">Du lädst über 80 %. Für den Akku ist es besser, wenn das Auto danach nicht lange voll steht.</p>`);
-  if (F.length) T.push(`<p class="klein leise">Gerechnet mit ${[...new Set(F.map((f) => nf(f.verbrauch)))].join(" / ")} kWh/100 km je nach Temperatur und Strecke, ${nf(e.akku, 0)} kWh Akku, ${nf(e.reserve, 0)} % Reserve, ${kwText(AR.kw ?? Math.min(e.wallbox, e.autoKW))} und ${nf(e.verlust, 0)} % Ladeverlust. <a href="#angaben" style="color:var(--akzent)">Ändern</a></p>`);
-  $("#autoTexte").innerHTML = T.join(""); autoBild();
+  if (AR.vorbei) T.push(`<p class="klein leise">${AR.vorbei === 1 ? "Ein Eintrag liegt" : `${AR.vorbei} Einträge liegen`} in der Vergangenheit und zählt nicht mit. Prüfe Tag und Uhrzeit.</p>`.replace(/(liegen in der Vergangenheit und) zählt/, "$1 zählen"));
+  if (F.length) T.push(`<p class="klein leise">Gerechnet mit ${nfa ? `${[...new Set(F.filter((f) => f.ziel == null).map((f) => nf(f.verbrauch)))].join(" / ")} kWh/100 km je nach Temperatur und Strecke, ` : ""}${nf(e.akku, 0)} kWh Akku, ${nf(e.reserve, 0)} % Reserve, ${kwText(AR.kw ?? Math.min(e.wallbox, e.autoKW))} und ${nf(e.verlust, 0)} % Ladeverlust. <a href="#angaben" style="color:var(--akzent)">Ändern</a></p>`);
+  $("#zielLegende").hidden = !nz; $("#autoTexte").innerHTML = T.join(""); autoBild();
 }
 const dauer = (h) => { const m = Math.round((h * 60) / 5) * 5; return m < 60 ? `${m} Min.` : `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ""}`; };
 function autoBild(ziel) {
   const svg = $("#autoBild"); if (!svg || !AR?.abschnitte || !AR.F.length) return; const { p, F, stuecke, abschnitte, e } = AR, a = jetztI, bis = Math.min(N, Math.max(a + 8, F.at(-1).zurueck)), n = bis - a, B = svg.clientWidth || 340, H = 230, L = 34, U = 24, O = 14;
   const lo = preis("auto", "tief"), hi = preis("auto", "hoch"), sl = (r) => r.slice(a, bis), max = Math.ceil(Math.max(...sl(hi)) / 10) * 10, min = Math.min(0, Math.floor(Math.min(...sl(lo)) / 10) * 10);
   const x = (i) => L + ((i - a) / n) * (B - L), y = (v) => O + (H - O - U) * (1 - (v - min) / (max - min)), weg = (r, von = a) => { let d = ""; for (let i = von; i < bis; i++) d += `${i === von ? "M" : "L"}${x(i).toFixed(1)},${y(r[i]).toFixed(1)}H${x(i + 1).toFixed(1)}`; return d; };
-  const fahrtBand = (h) => F.map((f) => `<rect x="${x(Math.min(f.ab, bis))}" y="${O}" width="${Math.max(2, x(Math.min(f.zurueck, bis)) - x(Math.min(f.ab, bis)))}" height="${h - O - U}" fill="var(--linie)" fill-opacity=".75"/>`).join("");
+  const fahrtBand = (h) => [...AR.lauf.map((f) => ({ ...f, ab: a })), ...F.filter((f) => f.ziel == null)].map((f) => `<rect x="${x(Math.min(f.ab, bis))}" y="${O}" width="${Math.max(2, x(Math.min(f.zurueck, bis)) - x(Math.min(f.ab, bis)))}" height="${h - O - U}" fill="var(--linie)" fill-opacity=".75"/>`).join("");
   const gitter = (werte, yy) => werte.map((v) => `<line x1="${L}" x2="${B}" y1="${yy(v)}" y2="${yy(v)}" stroke="var(--linie)"/><text x="${L - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`).join("");
   let tagS = "", letzte = -99; for (let i = a; i < bis; i++) if (S[i].min === 0 || i === a) { const px = x(i); tagS += i !== a ? `<line x1="${px}" x2="${px}" y1="${O}" y2="HH" stroke="var(--linie)"/>` : ""; const platz = (i === a ? x(Math.min(bis, a + 96 - (a % 96))) : B) - px; if (px - letzte > 52 && platz > 44) { tagS += `<text x="${px + (i === a ? 0 : 3)}" y="TT">${tagName(S[i].tag, true)}</text>`; letzte = px; } }
   const tagLinien = (h) => tagS.replaceAll("HH", h - U).replaceAll("TT", h - 6), stufenW = []; for (let v = min; v <= max; v += max - min > 50 ? 20 : 10) stufenW.push(v);
@@ -268,10 +309,10 @@ function autoBild(ziel) {
   svg.setAttribute("viewBox", `0 0 ${B} ${H}`); svg.style.height = H + "px"; svg.innerHTML = s;
   svg.setAttribute("aria-label", "Preisverlauf mit Ladezeiten und Fahrten. Pfeiltasten zeigen einzelne Werte.");
   // Akkustand am Ende jeder Viertelstunde
-  const lad = new Map(stuecke.map((q) => [q.i, q.kwh])), akku = [Z.fahrt.soc]; for (let i = a; i < bis; i++) { let v = akku.at(-1) + (((lad.get(i) ?? 0) * (1 - e.verlust / 100)) / e.akku) * 100; for (const f of F) if (i >= f.ab && i < f.zurueck) v -= ((f.ausAkku / e.akku) * 100) / (f.zurueck - f.ab); akku.push(Math.min(100, Math.max(0, v))); }
+  const lad = new Map(stuecke.map((q) => [q.i, q.kwh])), akku = [Z.fahrt.soc]; for (let i = a; i < bis; i++) { let v = akku.at(-1) + (((lad.get(i) ?? 0) * (1 - e.verlust / 100)) / e.akku) * 100; for (const f of F) if (i >= f.ab && i < f.zurueck) v -= ((f.ausAkku / e.akku) * 100) / (f.zurueck - f.ab); for (const f of AR.lauf) if (i < f.zurueck) v -= f.rest / (f.zurueck - a); akku.push(Math.min(100, Math.max(0, v))); }
   const g = $("#akkuBild"), h2 = 140, yy = (v) => O + (h2 - O - U) * (1 - v / 100), linie = akku.map((v, i) => `${i ? "L" : "M"}${x(a + i).toFixed(1)},${yy(v).toFixed(1)}`).join("");
-  g.innerHTML = fahrtBand(h2) + gitter([0, 50, 100], yy) + `<path d="${linie}V${yy(0)}H${x(a)}z" fill="var(--billig)" fill-opacity=".12"/><path d="${linie}" fill="none" stroke="var(--billig)" stroke-width="2" stroke-linejoin="round"/>${e.reserve ? `<line x1="${L}" x2="${B}" y1="${yy(e.reserve)}" y2="${yy(e.reserve)}" stroke="var(--leise)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${B - 2}" y="${yy(e.reserve) - 5}" text-anchor="end">Reserve ${nf(e.reserve, 0)} %</text>` : ""}` + tagLinien(h2) + (ziel != null ? `<circle cx="${x(ziel + 0.5)}" cy="${yy(akku[ziel - a])}" r="5" fill="var(--billig)" stroke="var(--bg)" stroke-width="2"/>` : "");
-  g.setAttribute("viewBox", `0 0 ${B} ${h2}`); g.style.height = h2 + "px"; g.setAttribute("aria-label", `Akkustand in Prozent: jetzt ${Z.fahrt.soc}, ${F.map((f, j) => `vor Fahrt ${j + 1} ${nf(abschnitte[j].socBis, 0)}, danach ${nf(abschnitte[j].socNach, 0)}`).join(", ")}`);
+  g.innerHTML = fahrtBand(h2) + gitter([0, 50, 100], yy) + `<path d="${linie}V${yy(0)}H${x(a)}z" fill="var(--billig)" fill-opacity=".12"/><path d="${linie}" fill="none" stroke="var(--billig)" stroke-width="2" stroke-linejoin="round"/>${e.reserve ? `<line x1="${L}" x2="${B}" y1="${yy(e.reserve)}" y2="${yy(e.reserve)}" stroke="var(--leise)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${B - 2}" y="${yy(e.reserve) - 5}" text-anchor="end">Reserve ${nf(e.reserve, 0)} %</text>` : ""}${F.filter((f) => f.ziel != null && f.ab <= bis).map((f) => `<circle cx="${x(f.ab)}" cy="${yy(f.ziel)}" r="4.5" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>`).join("")}` + tagLinien(h2) + (ziel != null ? `<circle cx="${x(ziel + 0.5)}" cy="${yy(akku[ziel - a])}" r="5" fill="var(--billig)" stroke="var(--bg)" stroke-width="2"/>` : "");
+  g.setAttribute("viewBox", `0 0 ${B} ${h2}`); g.style.height = h2 + "px"; g.setAttribute("aria-label", `Akkustand in Prozent: jetzt ${nf(Z.fahrt.soc, 0)}, ${F.map((f, j) => (f.ziel != null ? `${mitten(uhr1(f.ab))} Ladeziel ${nf(f.ziel, 0)}, erreicht ${nf(abschnitte[j].socBis, 0)}` : `vor der Fahrt ${mitten(uhr1(f.ab))} ${nf(abschnitte[j].socBis, 0)}, danach ${nf(abschnitte[j].socNach, 0)}`)).join(", ")}`);
   $("#autoAblese").innerHTML = ziel != null ? `<b>${ct(p[ziel])}</b><span>${tagName(S[ziel].tag)}, ${hm(ziel)} Uhr, Akku ${nf(akku[ziel - a], 0)} %<br>${S[ziel].prognose ? `wahrscheinlich ${nf(lo[ziel], 0)} bis ${nf(hi[ziel], 0)} ct` : "fester Börsenpreis"}</span>` : `<span class="leise">Endpreis in ct/kWh. Fahr mit Finger oder Maus über die Grafik, um einzelne Werte zu sehen.</span>`;
   wischen(svg, L, (q) => autoBild(a + Math.floor(q * n)));
   svg.onkeydown = (ev) => { const d = { ArrowLeft: -4, ArrowRight: 4 }[ev.key]; if (d) { ev.preventDefault(); autoBild(Math.max(a, Math.min(bis - 1, (ziel ?? a) + d))); } };

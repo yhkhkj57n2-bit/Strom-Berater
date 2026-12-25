@@ -4,20 +4,35 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  schedule:            # Zeiten in UTC. Im Winter eine, im Sommer zwei Stunden später in Deutschland.
-    - cron: "23 4 * * *"     # früh: Prognose, die später mit den echten Preisen verglichen wird
-    - cron: "23 12 * * *"    # mittags: neue Börsenpreise für morgen
-    - cron: "53 14 * * *"    # nachmittags: falls die Preise mittags noch fehlten
+  schedule:            # Gerechnet wird um 4:00, 13:30 und 14:30 Uhr deutscher Zeit, siehe werkzeuge/faellig.py.
+    # GitHub startet geplante Läufe oft bis zu einer Stunde später. Deshalb wird öfter nachgesehen, ob einer fällig ist.
+    - cron: "7,22,37,52 3-5,12-17 * * *"
+      timezone: "Europe/Berlin"
 
 permissions: {}
 
-concurrency:
-  group: strom-berater
-  cancel-in-progress: false
-
 jobs:
+  pruefen:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      faellig: ${{ steps.f.outputs.faellig }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - id: f
+        run: python3 werkzeuge/faellig.py
+
   daten:
-    if: github.event_name != 'push'
+    needs: pruefen
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.pruefen.outputs.faellig == 'ja') }}
+    concurrency:
+      group: strom-berater-daten
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -47,7 +62,10 @@ jobs:
 
   app:
     needs: daten
-    if: ${{ !cancelled() && needs.daten.result != 'failure' }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.daten.result == 'success') }}
+    concurrency:       # liefert immer den neuesten Stand von main aus
+      group: strom-berater-app
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -61,7 +79,7 @@ jobs:
         with:
           ref: main
       - name: Rechentests
-        run: npm test
+        run: npm test && python3 -m unittest discover -s tests
       - name: Ist GitHub Pages eingeschaltet?
         id: pages
         run: |

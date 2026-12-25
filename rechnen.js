@@ -144,15 +144,16 @@ const SCHRITTE = 200;   // Akku in Schritten von 0,5 %
 
 /* Günstigster Ladeplan über mehrere Fahrten. Vor jeder Fahrt muss genug im Akku sein, mehr als voll geht nie,
    und unterwegs wird nicht zu Hause geladen. Der Plan darf für spätere Fahrten vorladen, wenn es günstiger ist.
-   fahrten: [{ ab, zurueck, km, strecke }] mit ab und zurueck als Viertelstunden-Index */
+   fahrten: [{ ab, zurueck, km, strecke }] mit ab und zurueck als Viertelstunden-Index.
+   Ein Ladeziel ist ein Eintrag mit ziel in Prozent, 0 km und zurueck = ab: Bis dahin muss mindestens so viel im Akku sein. */
 export function fahrtenplan(e, preis, { soc, fahrten, weise, jetzt, temp, erlaubt = () => true, erlaubtErster = erlaubt }) {
-  const n = preis.length, alle = [...fahrten].sort((a, b) => a.ab - b.ab), laufend = alle.filter((f) => f.ab < jetzt && f.zurueck > jetzt);
+  const n = preis.length, alle = [...fahrten].sort((a, b) => a.ab - b.ab || a.zurueck - b.zurueck), laufend = alle.filter((f) => f.ab < jetzt && f.zurueck > jetzt);
   const F = alle.filter((f) => f.ab >= jetzt).map((f) => ({ ...f, ...fahrtbedarf(e, f, temp[Math.min(f.ab, n - 1) >> 2]) }));
   const start0 = Math.max(jetzt, ...laufend.map((f) => f.zurueck));
   for (let j = 0; j < F.length; j++) if (F[j].ab < (j ? F[j - 1].zurueck : laufend.length ? start0 : 0)) return { F, fehler: "ueberschneidung", bei: j };
-  const q = e.akku / SCHRITTE, eta = 1 - e.verlust / 100, kw = Math.min(e.wallbox, e.autoKW), je = kw / 4, start = (soc / 100) * e.akku, R = (e.reserve / 100) * e.akku;
-  let weg = 0; const seg = F.map((f, j) => {
-    const min = Math.max(0, Math.ceil((f.ausAkku + R + weg - start) / q - 1e-6)), max = Math.max(min, Math.floor((e.akku + weg - start) / q + 1e-6)); weg += f.ausAkku;
+  const q = e.akku / SCHRITTE, eta = 1 - e.verlust / 100, kw = Math.min(e.wallbox, e.autoKW), je = kw / 4, start = (soc / 100) * e.akku, halten = (f) => ((f.ziel ?? e.reserve) / 100) * e.akku;
+  let weg = 0, vorMax = 0; const seg = F.map((f, j) => {
+    const min = Math.max(0, Math.ceil((f.ausAkku + halten(f) + weg - start) / q - 1e-6)), max = Math.max(min, vorMax, Math.floor((e.akku + weg - start) / q + 1e-6)); weg += f.ausAkku; vorMax = max;     // vorMax: ein auf 0,5 % aufgerundetes Ziel darf danach nicht als "übervoll" gelten
     return { von: j ? F[j - 1].zurueck : start0, bis: f.ab, min, max };
   });
   const rechne = (art, frei) => {
@@ -176,7 +177,7 @@ export function fahrtenplan(e, preis, { soc, fahrten, weise, jetzt, temp, erlaub
   if (!plan.laden) {
     // Wie voll wird der Akku bis zu dieser Fahrt, wenn jede mögliche Viertelstunde geladen wird?
     let v = start; for (let j = 0; j <= plan.bei; j++) { let frei = 0; for (let i = seg[j].von; i < seg[j].bis; i++) if (erlaubt(i)) frei++; v = Math.min(e.akku, v + frei * je * eta); if (j < plan.bei) v -= F[j].ausAkku; }
-    return { F, fehler: "zeit", bei: plan.bei, moeglich: (v / e.akku) * 100, noetig: ((F[plan.bei].ausAkku + R) / e.akku) * 100, kw };
+    return { F, fehler: "zeit", bei: plan.bei, moeglich: (v / e.akku) * 100, noetig: ((F[plan.bei].ausAkku + halten(F[plan.bei])) / e.akku) * 100, kw };
   }
   const sofort = rechne("sofort", erlaubt); let akku = start;
   const abschnitte = plan.laden.map(({ x, stuecke }, j) => {
@@ -184,6 +185,39 @@ export function fahrtenplan(e, preis, { soc, fahrten, weise, jetzt, temp, erlaub
     return { stuecke, kosten: kostenVon(stuecke, preis), netzKwh: stuecke.reduce((s, y) => s + y.kwh, 0), socVon: (vor / e.akku) * 100, socBis: (voll / e.akku) * 100, socNach: (akku / e.akku) * 100 };
   });
   return { F, abschnitte, kosten: plan.kosten, sofort: sofort.laden ? sofort.kosten : null, stuecke: abschnitte.flatMap((a) => a.stuecke), kw, weise: art, ausweich, start: start0 };
+}
+
+/* ---------- Vergangene Fahrten und Akkustand ---------- */
+// Ortszeit in Deutschland -> Sekunden seit 1970, unabhängig von der Vorschau
+export function zeitpunkt(tag, zeit) {
+  const utc = Date.parse(tag + "T00:00Z") / 1000 + minuten(zeit) * 60;
+  for (const d of [7200, 3600]) { const z = ortszeit(utc - d); if (z.tag === tag && z.min === minuten(zeit)) return utc - d; }
+  return utc - 3600;     // die Stunde, die im März ausfällt
+}
+const amNaechsten = (tag) => { const d = new Date(tag + "T12:00Z"); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+// Beginn und Ende eines Eintrags; endet eine Fahrt vor der Abfahrt, ist der nächste Tag gemeint
+export function zeiten(f) {
+  const ab = zeitpunkt(f.tag, f.zeit || "08:00"); if (f.ziel != null) return { ab, bis: ab };
+  return { ab, bis: zeitpunkt(minuten(f.ende || "18:00") > minuten(f.zeit || "08:00") ? f.tag : amNaechsten(f.tag), f.ende || "18:00") };
+}
+// Muss ein vorhandener Eintrag dem neuen weichen? Fahrten, wenn sie sich zeitlich überschneiden, Ladeziele zur selben Zeit oder mitten in der neuen Fahrt
+export function ersetzt(neu, da) {
+  const a = zeiten(neu), b = zeiten(da);
+  if (neu.ziel != null) return da.ziel != null && a.ab === b.ab;
+  return da.ziel != null ? b.ab > a.ab && b.ab < a.bis : a.ab < b.bis && b.ab < a.bis;
+}
+/* Führt den Akkustand von "seit" bis "jetzt" fort: Laden nach dem zuletzt gezeigten Plan, Fahrten gleichmäßig über ihre Dauer.
+   ladungen: [[Beginn der Viertelstunde, Prozent]], fahrten: [{ ab, bis, p }] mit p = Verbrauch aus dem Akku in Prozent.
+   ohne = Stand, falls seit der letzten Fahrt doch nicht geladen wurde, lad = Zeitraum dieses Ladens */
+export function fortschreiben({ soc, seit, ladungen, fahrten, mindest = 0 }, jetzt) {
+  const E = [...ladungen.map(([t, p]) => ({ t, z: t + 900, p })), ...fahrten.map((f) => ({ t: f.ab, z: f.bis, p: -f.p }))].sort((a, b) => a.t - b.t);
+  let v = soc, ohne = soc, lad = null, gefahren = false;
+  for (const x of E) {
+    const teil = Math.max(0, Math.min(x.z, jetzt) - Math.max(x.t, seit)) / (x.z - x.t); if (!teil) continue;
+    if (x.p > 0) { v = Math.min(100, v + x.p * teil); lad = { von: lad?.von ?? x.t, bis: Math.min(x.z, jetzt) }; }
+    else { v = Math.max(Math.min(mindest, v), v + x.p * teil); ohne = v; lad = null; gefahren = true; }
+  }
+  return { soc: v, ohne, lad, gefahren };
 }
 export const kostenVon = (st, preis) => st.reduce((s, x) => s + (x.kwh * preis[x.i]) / 100, 0);
 export function bloecke(st) {
@@ -246,22 +280,40 @@ export function verstehe(text, jetzt) {
 }
 
 // "50 % Akku, morgen 100 km, übermorgen um 9 Uhr 230 km" -> { soc, fahrten: [{ km, tag, zeit, ende, strecke }] }
+// "Morgen um 8 Uhr 70 % Ladestand" -> { fahrten: [{ ziel: 70, tag, zeit }] }; ohneZeit = Ziel, zu dem der Zeitpunkt fehlt
 export function versteheFahrten(text, jetzt) {
-  const KM = /\d+\s*(?:km|kilometer)/gi, TAG = /(heute|übermorgen|morgen|sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|in\s+\S+\s+tag|\d{1,2}\.\s?\d{1,2}\.)/i;
-  const stuecke = markiereZeiten(text.replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2")).split(/[,;\n]|\.\s+(?=\D)|\s(?:und|dann|danach|sowie)\s/i).flatMap((t) => {
-    const k = [...t.matchAll(KM)]; if (k.length < 2) return [t];
-    const vorn = TAG.test(t.slice(0, k[0].index)), g = k.slice(1).map((m, i) => { if (!vorn) return m.index; const e = k[i].index + k[i][0].length, w = t.slice(e, m.index).search(TAG); return w < 0 ? e : e + w; });   // "morgen 100 km bis 17 Uhr übermorgen 230 km"
-    return [0, ...g].map((a, i) => t.slice(a, g[i] ?? undefined));
-  });
-  const o = { fahrten: [] }; let offen = {};
+  const KM = /\d+\s*(?:km|kilometer)/gi, TAG = /(heute|übermorgen|morgen|sonntag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|in\s+\S+\s+tag|\d{1,2}\.\s?\d{1,2}\.)/i, PROZENT = /\d+\s*(?:%|prozent)/gi;
+  const WUNSCH = /lade(?!s)|laden|soll|brauch|benötig|möcht|will|mindestens|ziel/, IST = /jetzt|aktuell|gerade|momentan|derzeit|im moment/;
+  const marken = markiereZeiten(text.replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2")).replace(/(^|[^a-zäöüß\d%])voll(?:ständig)?(?=[\s.,;!]|(?:auf)?ge?laden|$)/g, (m, vor, i, ganz) => (/(?:%|prozent)\s*$/.test(ganz.slice(0, i + vor.length)) ? m : `${vor}100 % `));
+  const teile = (t, re, schnitt) => { const k = [...t.matchAll(re)], g = k.slice(1).map((m, i) => schnitt(k[i], m, t)).filter((x) => x != null); return [0, ...g].map((a, i) => t.slice(a, g[i] ?? undefined)); };
+  const stuecke = marken.split(/[,;\n]|\.\s+(?=\D)|\s(?:und|dann|danach|sowie)\s/i)
+    // Prozent und Kilometer ohne Satzzeichen dazwischen: "40 % Akku morgen um 8 Uhr 70 %"
+    .flatMap((t) => teile(t, /\d+\s*(?:%|prozent|km|kilometer)/gi, (a, b) => {
+      if (/km|kilo/i.test(a[0]) && /km|kilo/i.test(b[0])) return null;
+      const e = a.index + a[0].length, w = t.slice(e, b.index), tag = w.search(TAG), uhr = w.indexOf("‹"), vorn = TAG.test(t.slice(0, a.index));
+      if (tag >= 0) return /km|kilo/i.test(a[0]) && !vorn ? null : e + tag;
+      return uhr >= 0 && /%|proz/i.test(b[0]) ? e + uhr : null;
+    }))
+    .flatMap((t) => { const vorn = TAG.test(t.slice(0, Math.max(0, t.search(/\d+\s*(?:km|kilometer)/i)))); return teile(t, KM, (a, b) => { if (!vorn) return b.index; const e = a.index + a[0].length, w = t.slice(e, b.index).search(TAG); return w < 0 ? e : e + w; }); });   // "morgen 100 km bis 17 Uhr übermorgen 230 km"
+  const o = { fahrten: [] }, heute = ortszeit(jetzt).tag; let offen = {}, fraglich = null;
+  const ziel = (p, v, wunsch) => {
+    const zeit = v.zeit ?? v.ende ?? (v.tag && v.tag !== heute ? "08:00" : null); if (!zeit) { if (wunsch) o.ohneZeit = p; return; }
+    const tag = v.tag ?? (zeitpunkt(heute, zeit) > jetzt ? heute : amNaechsten(heute)); o.fahrten.push({ ziel: p, tag, zeit });
+  };
   for (const t of stuecke) {
-    const v = verstehe(t, jetzt);
-    if (v.soc != null) { o.soc = v.soc; delete v.soc; }
+    const v = verstehe(t, jetzt), zeit = v.zeit ?? v.ende, p = v.soc; delete v.soc;
+    if (p != null && v.km == null) {
+      const wunsch = WUNSCH.test(t);
+      if (!IST.test(t) && (zeit || (v.tag && v.tag !== heute) || wunsch)) { ziel(p, { ...offen, ...v }, wunsch); offen = {}; continue; }
+      o.soc = p; if (Object.keys(offen).length && !IST.test(t)) fraglich = p;     // "Morgen um 8 Uhr, 70 % Ladestand": Ziel, falls keine Kilometer mehr folgen
+      if (Object.keys(v).length === 0 || v.tag === heute) continue;
+    } else if (p != null) o.soc = p;
     const l = o.fahrten[o.fahrten.length - 1];
-    if (v.km != null) { o.fahrten.push({ ...offen, ...v }); offen = {}; }
-    else if (l && !Object.keys(offen).length && Object.keys(v).length && Object.keys(v).every((k) => l[k] == null)) Object.assign(l, v);
+    if (v.km != null) { o.fahrten.push({ ...(l?.ziel != null && !v.tag && !offen.tag ? { tag: l.tag, zeit: l.zeit } : {}), ...offen, ...v }); offen = {}; fraglich = null; }
+    else if (l && l.ziel == null && !Object.keys(offen).length && Object.keys(v).length && Object.keys(v).every((k) => l[k] == null)) Object.assign(l, v);
     else Object.assign(offen, v);
   }
+  if (fraglich != null) { delete o.soc; ziel(fraglich, offen, true); }
   return o;
 }
 

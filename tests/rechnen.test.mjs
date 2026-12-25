@@ -39,17 +39,17 @@ const P = Array.from({ length: 400 }, (_, i) => 30 + 12 * Math.sin(i / 9) + ((i 
 function spielNach(e, r, soc, frei) {
   let kwh = (soc / 100) * e.akku, kosten = 0; const lad = new Map(r.stuecke.map((s) => [s.i, s.kwh])); assert.equal(lad.size, r.stuecke.length, "doppelt geladen");
   for (let i = 0; i < 400; i++) {
-    for (const f of r.F) if (f.ab === i) { assert.ok(kwh >= f.ausAkku + (e.reserve / 100) * e.akku - 0.01, `zu leer bei ${i}: ${kwh}`); kwh -= f.ausAkku; }
+    for (const f of r.F) if (f.ab === i) { assert.ok(kwh >= f.ausAkku + ((f.ziel ?? e.reserve) / 100) * e.akku - 0.01, `zu leer bei ${i}: ${kwh}`); kwh -= f.ausAkku; }
     if (lad.has(i)) { assert.ok(frei(i) && !r.F.some((f) => i >= f.ab && i < f.zurueck), "Laden unterwegs"); assert.ok(lad.get(i) <= r.kw / 4 + 1e-9); kwh += lad.get(i) * (1 - e.verlust / 100); kosten += (lad.get(i) * P[i]) / 100; }
     assert.ok(kwh <= e.akku * 1.005 + 0.01, `übervoll ${kwh}`);
   }
   nah(kosten, r.kosten, 1e-6);
 }
-test("Mehrere Fahrten: Regeln eingehalten, Zufallsfälle", () => {
+for (const ziele of [false, true]) test(`Mehrere Fahrten${ziele ? " und Ladeziele" : ""}: Regeln eingehalten, Zufallsfälle`, () => {
   let z = 7; const zufall = (n) => (z = (z * 48271) % 2147483647) % n; let mit = 0;
   for (let k = 0; k < 150; k++) {
     const e = R.mitBeispiel({ akku: 40 + zufall(50), verbrauch: 18, reserve: 10 + zufall(15), wallbox: [3.7, 11, 22][zufall(3)] }), soc = zufall(101); let ab = 20;
-    const fahrten = Array.from({ length: 1 + zufall(4) }, () => { ab += 30 + zufall(40); const f = { ab, zurueck: ab + 10 + zufall(30), km: 20 + zufall(320), strecke: "gemischt" }; ab = f.zurueck; return f; });
+    const fahrten = Array.from({ length: 1 + zufall(4) }, () => { ab += 30 + zufall(40); if (ziele && zufall(2)) return { ab, zurueck: ab, km: 0, strecke: "gemischt", ziel: 30 + zufall(71) }; const f = { ab, zurueck: ab + 10 + zufall(30), km: 20 + zufall(320), strecke: "gemischt" }; ab = f.zurueck; return f; });
     const frei = zufall(2) ? (i) => i % 96 < 70 : () => true;
     for (const weise of ["stueck", "bloecke"]) { const r = R.fahrtenplan(e, P, { soc, fahrten: [...fahrten].reverse(), weise, jetzt: 3, temp: T0, erlaubt: frei }); if (r.fehler) { assert.equal(r.fehler, "zeit"); assert.ok(r.moeglich < r.noetig + 6, JSON.stringify([r.moeglich, r.noetig])); continue; } mit++; spielNach(e, r, soc, frei); if (r.sofort != null) assert.ok(r.sofort >= r.kosten - 1e-6 || weise === "bloecke"); }
   }
@@ -193,4 +193,32 @@ test("Sätze mit Abfahrt und Rückkehr", () => {
   assert.deepEqual(z("morgen von 18 Uhr bis Mitternacht 60 km"), [["25", "18:00", "00:00", 60]]); assert.deepEqual(z("am 27.12. von 9.30 bis 17.45 Uhr 1.000 km"), [["27", "09:30", "17:45", 1000]]);
   assert.deepEqual(z("morgen 50 bis 60 km"), [["25", undefined, undefined, 60]]); assert.deepEqual(z("morgen bis 8 Uhr geladen für 200 km"), [["25", "08:00", undefined, 200]]);
   for (let a = 0; a < 24; a++) for (let b = 0; b < 24; b++) { const h = (x) => String(x).padStart(2, "0"); assert.deepEqual(z(`morgen von ${a} bis ${b}:15 Uhr 90 km`), [["25", h(a) + ":00", h(b) + ":15", 90]]); }
+});
+
+test("Sätze mit Ladeziel", () => {
+  const j = Date.parse("2026-12-25T09:30:00+01:00") / 1000, v = (t) => { const o = R.versteheFahrten(t, j); return [o.soc ?? null, ...o.fahrten.map((f) => [f.tag?.slice(8), f.zeit, f.ziel != null ? f.ziel + "%" : f.km].join(" "))]; };
+  for (const t of ["Morgen um 8 Uhr 70% Ladestand", "Morgen um 8 Uhr, 70 % Ladestand", "70 % Ladestand morgen um 8 Uhr", "Bis morgen 8 Uhr auf 70 Prozent laden", "Morgen um 8 Uhr möchte ich 70 % haben", "Morgen soll der Akku 70 % haben"]) assert.deepEqual(v(t), [null, "26 08:00 70%"], t);
+  for (const t of ["Ich habe 40 % Akku morgen um 7 Uhr 70 % Ladestand", "Ich habe jetzt 40 % und brauche morgen um 7 Uhr 70 %"]) assert.deepEqual(v(t), [40, "26 07:00 70%"], t);
+  assert.deepEqual(v("Montag um halb acht vollgeladen"), [null, "28 07:30 100%"]); assert.deepEqual(v("um 7 Uhr 60 %"), [null, "26 07:00 60%"]); assert.deepEqual(v("um 18 Uhr 60 %"), [null, "25 18:00 60%"]);
+  assert.deepEqual(v("Morgen 100 km übermorgen um 8 Uhr 70 %"), [null, "26  100", "27 08:00 70%"]); assert.deepEqual(v("Morgen um 8 Uhr 70 % und um 9 Uhr 100 km"), [null, "26 08:00 70%", "26 09:00 100"]);
+  // Weiterhin der Akkustand jetzt
+  assert.deepEqual(v("Heute 50 % Akku, morgen 100 km"), [50, "26  100"]); assert.deepEqual(v("Morgen um 8 Uhr, 50 % Akku, 100 km"), [50, "26 08:00 100"]); assert.deepEqual(v("Ich lade gerade und habe 55 %"), [55]); assert.deepEqual(v("Der Akku ist voll, morgen 200 km"), [100, "26  200"]);
+  assert.equal(R.versteheFahrten("Lade auf 80 %", j).ohneZeit, 80); assert.equal(R.versteheFahrten("Lade auf 80 %", j).soc, undefined);
+});
+test("Zeitpunkte: Winter, Sommer, Zeitumstellung, über Mitternacht", () => {
+  const z = (a, b) => new Date(R.zeitpunkt(a, b) * 1000).toISOString().slice(0, 16); assert.equal(z("2026-12-26", "08:00"), "2026-12-26T07:00"); assert.equal(z("2026-07-01", "00:00"), "2026-06-30T22:00"); assert.equal(z("2026-03-29", "03:00"), "2026-03-29T01:00"); assert.equal(z("2026-10-25", "04:00"), "2026-10-25T03:00");
+  const n = R.zeiten({ tag: "2026-12-31", zeit: "22:00", ende: "02:00" }); assert.equal(n.bis - n.ab, 4 * 3600);
+});
+test("Ersetzt wird nur, was sich überschneidet", () => {
+  const f = (zeit, ende, tag = "2026-12-26") => ({ tag, zeit, ende, km: 50 }), l = (zeit, tag = "2026-12-26") => ({ tag, zeit, ziel: 70 });
+  assert.ok(R.ersetzt(f("10:00", "12:00"), f("08:00", "18:00"))); assert.ok(R.ersetzt(f("06:00", "20:00"), f("08:00", "18:00"))); assert.ok(!R.ersetzt(f("18:00", "20:00"), f("08:00", "18:00"))); assert.ok(!R.ersetzt(f("08:00", "18:00", "2026-12-27"), f("08:00", "18:00"))); assert.ok(R.ersetzt(f("01:00", "05:00", "2026-12-27"), f("22:00", "02:00")));
+  assert.ok(R.ersetzt(l("08:00"), l("08:00"))); assert.ok(!R.ersetzt(l("08:00"), l("09:00"))); assert.ok(!R.ersetzt(l("08:00"), f("08:00", "18:00"))); assert.ok(!R.ersetzt(f("08:00", "18:00"), l("08:00"))); assert.ok(R.ersetzt(f("08:00", "18:00"), l("12:00")));
+});
+test("Akkustand fortschreiben: Laden, Fahren, Teilstücke", () => {
+  const lad = [0, 900, 1800, 2700].map((t) => [t, 5]), fahrt = { ab: 7200, bis: 14400, p: 40 }, s = { soc: 30, seit: 0, ladungen: lad, fahrten: [fahrt] }, r = (jetzt, x = {}) => R.fortschreiben({ ...s, ...x }, jetzt);
+  nah(r(0).soc, 30); nah(r(1350).soc, 37.5); assert.deepEqual(r(3600), { soc: 50, ohne: 30, lad: { von: 0, bis: 3600 }, gefahren: false }); nah(r(10800).soc, 30); assert.deepEqual(r(20000), { soc: 10, ohne: 10, lad: null, gefahren: true });
+  // In vielen Schritten kommt dasselbe heraus wie in einem
+  let soc = 30, seit = 0; for (let t = 500; t <= 20000; t += 500) { soc = r(t, { soc, seit }).soc; seit = t; } nah(soc, 10, 1e-6);
+  const nach = r(30000, { ladungen: [...lad, [18000, 5], [18900, 5]] }); nah(nach.soc, 20); nah(nach.ohne, 10); assert.equal(nach.lad.von, 18000);
+  nah(r(20000, { ladungen: [], mindest: 20 }).soc, 20); nah(r(20000, { ladungen: [], soc: 15, mindest: 20 }).soc, 15); nah(r(20000, { ladungen: [], soc: 15 }).soc, 0); nah(r(3600, { soc: 95 }).soc, 100); nah(r(20000, { seit: 20000 }).soc, 30);
 });
