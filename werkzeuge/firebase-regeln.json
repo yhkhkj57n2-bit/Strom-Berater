@@ -1,0 +1,14 @@
+{
+  "rules": {
+    "raum": {
+      "$id": {
+        ".read": true,
+        ".write": "$id.length === 64",
+        ".validate": "newData.hasChildren(['t', 'd'])",
+        "t": { ".validate": "newData.val() === now" },
+        "d": { ".validate": "newData.isString() && newData.val().length < 30000" },
+        "$anderes": { ".validate": false }
+      }
+    }
+  }
+}

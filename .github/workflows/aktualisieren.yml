@@ -90,7 +90,7 @@ jobs:
       - name: App zusammenstellen
         run: |
           mkdir _site
-          cp -r index.html stil.css app.js rechnen.js angaben.js netzbetreiber.js rechtliches.js LIZENZEN.md sw.js manifest.webmanifest schrift symbole daten _site/
+          cp -r index.html stil.css app.js rechnen.js angaben.js netzbetreiber.js rechtliches.js abgleich.js LIZENZEN.md sw.js manifest.webmanifest schrift symbole daten _site/
       - name: Kontaktdaten für Impressum und Datenschutz einsetzen
         run: python3 werkzeuge/impressum.py _site/betreiber.json
         env:

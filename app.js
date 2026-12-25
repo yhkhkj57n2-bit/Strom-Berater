@@ -2,6 +2,7 @@ import * as R from "./rechnen.js";
 import { TEILE, AUTOS, GRENZE, pruefeAngaben, netzUmziehen } from "./angaben.js";
 import { NETZBETREIBER, NETZ_STAND } from "./netzbetreiber.js";
 import { impressum, datenschutz, hatKontakt } from "./rechtliches.js";
+import * as A from "./abgleich.js";
 
 const $ = (s, w = document) => w.querySelector(s), $$ = (s, w = document) => [...w.querySelectorAll(s)];
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -10,7 +11,7 @@ const roh = (x) => (x == null ? "" : String(x).replace(".", ","));
 const euro = (x) => nf(x, 2) + " €", ct = (x) => nf(x, 1) + " ct";
 const WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"], seite = $("#seite");
 
-/* ---------- Speichern: nur auf dem Gerät ---------- */
+/* ---------- Speichern: auf dem Gerät, auf Wunsch verschlüsselt mit anderen Geräten abgeglichen (abgleich.js) ---------- */
 const PLATZ = "strom-berater";
 const anfang = () => ({ ts: 0, werte: {}, fahrt: { soc: 50, km: 200, tag: "", zeit: "08:00", strecke: "gemischt", weise: "stueck" } });
 let Z = anfang();
@@ -19,7 +20,7 @@ try { const x = JSON.parse(localStorage.getItem(PLATZ)); if (x?.werte) Z = { ...
 const umziehen = () => { if (!Array.isArray(Z.fahrten)) Z.fahrten = [{ km: Z.fahrt.km, tag: Z.fahrt.tag, zeit: Z.fahrt.zeit || "08:00", ende: "18:00", strecke: Z.fahrt.strecke || "gemischt", ...(Z.fahrt.tag ? {} : { bsp: true }) }]; Z.fahrt.eingabe ??= Z.fahrt.socTs; };
 umziehen(); Z.werte = netzUmziehen(Z.werte);
 const ablegen = () => { try { localStorage.setItem(PLATZ, JSON.stringify(Z)); } catch {} };
-function speichern() { Z.ts = Date.now(); ablegen(); punkt(); }
+function speichern() { Z.ts = Date.now(); A.geaendert(); ablegen(); punkt(); }
 
 /* ---------- Daten ---------- */
 let D, S, N, ARCHIV = null, jetztI, jetztSek, alt = false, neuer = false, wahlH = 0;
@@ -170,7 +171,7 @@ const anteil = (e, f) => (R.fahrtbedarf(e, f, temp()[Math.max(0, Math.min(N - 1,
    der Fahrten und dem Laden nach dem zuletzt gezeigten Plan (Z.plan). Z.notiz erklärt das, bis es bestätigt oder geändert ist. */
 function nachfuehren() {
   const t = freieTage(), e = E(), f = Z.fahrt;
-  Z.fahrten.forEach((x) => { if (!x.tag) x.tag = t[Math.min(3, t.length - 1)]; }); if (alt) return;
+  Z.fahrten.forEach((x) => { if (!x.tag) x.tag = t[Math.min(3, t.length - 1)]; }); if (alt) return; A.vorAutomatik();
   if (f.socTs && jetztSek > f.socTs) {
     const echt = Z.fahrten.filter((x) => x.ziel == null && !x.bsp).map((x) => ({ ...R.zeiten(x), x, p: x.p ?? anteil(e, x) }));
     const r = R.fortschreiben({ soc: f.soc, seit: f.socTs, ladungen: Z.fahrten.some((x) => x.bsp) ? [] : Z.plan ?? [], fahrten: echt, mindest: Z.plan ? 0 : e.reserve }, jetztSek);
@@ -461,13 +462,56 @@ function netzTabelle() {
 }
 function seiteAngaben() {
   auf ??= TEILE.find((t) => teilStatus(t)[1])?.id ?? "";
-  seite.innerHTML = `<section class="kopf"><h1>Deine Angaben</h1><p id="fort"></p><div class="balken"><i id="fortB"></i></div><p class="klein" style="margin-top:14px">Deine Angaben bleiben auf diesem Gerät. Niemand sonst kann sie sehen. <a href="#datenschutz">Mehr zum Datenschutz</a></p></section>
+  seite.innerHTML = `<section class="kopf"><h1>Deine Angaben</h1><p id="fort"></p><div class="balken"><i id="fortB"></i></div><p class="klein" style="margin-top:14px">${A.verbunden() ? "Deine Angaben werden verschlüsselt mit deinen anderen Geräten abgeglichen." : "Deine Angaben bleiben auf diesem Gerät. Niemand sonst kann sie sehen."} <a href="#datenschutz">Mehr zum Datenschutz</a></p></section>
   <section class="innen">${TEILE.map((t, j) => `<details id="t-${t.id}" ${auf === t.id ? "open" : ""}><summary><h2>${esc(t.titel)}</h2><span></span></summary><div><p>${esc(t.text)}</p>${t.felder.map(feldHtml).join("")}<p style="margin-top:22px"><button type="button" class="knopf" data-weiter="${j}">${j < TEILE.length - 1 ? "Weiter zu " + esc(TEILE[j + 1].titel) : "Fertig, Preise ansehen"}</button></p></div></details>`).join("")}
-  <div class="stapel" style="margin-top:26px"><button type="button" class="knopf zart" id="kopieren">Angaben kopieren</button> <button type="button" class="knopf zart" id="einfuegen" aria-expanded="false">Angaben einfügen</button> <button type="button" class="knopf zart" id="loeschen">Alle Angaben löschen</button>
+  ${geraeteHtml()}<div class="stapel" style="margin-top:26px"><button type="button" class="knopf zart" id="kopieren">Angaben kopieren</button> <button type="button" class="knopf zart" id="einfuegen" aria-expanded="false">Angaben einfügen</button> <button type="button" class="knopf zart" id="loeschen">Alle Angaben löschen</button>
   <div id="einfuegeFeld" hidden><label for="einText">Kopierte Angaben hier einfügen</label><textarea id="einText" placeholder="Meine Angaben für den Strom-Berater: …"></textarea><button type="button" class="knopf" id="einOk" style="margin-top:10px">Angaben übernehmen</button></div>
-  <p class="klein" id="einInfo" role="status"></p><p class="klein leise">Mit „Angaben kopieren“ und „Angaben einfügen“ bringst du deine Werte auf ein anderes Gerät. Fahrten und Akkustand gibst du dort neu ein.</p></div></section>`;
+  <p class="klein" id="einInfo" role="status"></p><p class="klein leise">Mit „Angaben kopieren“ und „Angaben einfügen“ bringst du deine Werte ${A.SPEICHER ? "einmalig auf ein anderes Gerät, zum Beispiel für jemanden in deinem Haushalt. Fahrten und Akkustand sind nicht dabei." : "auf ein anderes Gerät. Fahrten und Akkustand gibst du dort neu ein."}</p></div></section>`;
   fortschritt();
 }
+/* Auf mehreren Geräten: erscheint nur, wenn in abgleich.js ein Speicher eingetragen ist */
+const ABFEHLER = { offline: "Gerade keine Verbindung zum Online-Speicher. Deine Änderungen werden nachgeholt.", gesperrt: "Der Online-Speicher lehnt den Zugriff ab. Versuch es später noch einmal.", unlesbar: "Die Daten im Online-Speicher lassen sich nicht lesen. Schließ die App und öffne sie neu." };
+function abText() {
+  const v = A.verbunden(); if (!v) return Z.abgleichBeendet ? "Der Abgleich wurde auf einem anderen Gerät beendet. Deine Angaben auf diesem Gerät sind noch da." : "";
+  const s = v.zuletzt, z = s ? `Zuletzt abgeglichen: ${mitten(tagName(R.ortszeit(s).tag))}, ${uhrzeit(s)} Uhr.` : ""; return [ABFEHLER[A.stoerung], z].filter(Boolean).join(" ");
+}
+function geraeteHtml() {
+  if (!A.SPEICHER) return ""; const v = A.verbunden(), info = `<p class="hilfe" id="abInfo" role="status">${abText()}</p>`;
+  return `<section id="geraete" data-an="${!!v}"><h2>Auf mehreren Geräten</h2>${v ? `${info}<p style="margin-top:14px">Code für deine anderen Geräte:</p><p class="code" id="abZeigt">${A.zeigeCode(v.code)}</p><p class="hilfe">Öffne dort „Angaben“, tippe auf „Ich habe einen Code“ und gib ihn ein. Wer den Code kennt, kann deine Angaben lesen und ändern. Bewahre ihn auf, falls du dein Gerät verlierst.</p>
+  <div class="stapel" style="margin-top:16px"><button type="button" class="knopf" id="abKopieren">Code kopieren</button> <button type="button" class="knopf zart" id="abJetzt">Jetzt abgleichen</button> <button type="button" class="knopf zart" id="abTrennen">Dieses Gerät trennen</button> <button type="button" class="knopf zart" id="abEnde">Überall beenden und online löschen</button></div>`
+  : `<p style="margin-top:8px">Gleiche Angaben, Fahrten und Akkustand zwischen iPhone und Browser ab. Alles wird schon auf deinem Gerät verschlüsselt.</p>
+  <div class="stapel" style="margin-top:16px"><button type="button" class="knopf" id="abAn">Abgleich einschalten</button> <button type="button" class="knopf zart" id="abCode" aria-expanded="false">Ich habe einen Code</button>
+  <div class="feld" id="abFeld" hidden><label for="abEin">Code vom anderen Gerät</label><input id="abEin" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="40" placeholder="16 Zeichen"><p class="hilfe">Die Angaben und Fahrten von dort ersetzen alles, was auf diesem Gerät eingetragen ist.</p><button type="button" class="knopf" id="abOk" style="margin-top:12px">Verbinden</button></div></div>${info}`}</section>`;
+}
+function melde() {
+  const g = $("#geraete"); if (!g) return;
+  if (g.dataset.an !== String(!!A.verbunden())) zeigen(); else $("#abInfo").textContent = abText();
+}
+async function klickGeraete(b) {
+  const info = (t) => ($("#abInfo").textContent = t), hin = () => { seiteAngaben(); $("#geraete").scrollIntoView({ block: "start" }); }, name = b.textContent;
+  const versuche = async (warte, fn) => { b.disabled = true; b.textContent = warte; info(""); try { await fn(); } catch (f) { info(ABFEHLER[f.art] ? ABFEHLER[f.art].replace(" Deine Änderungen werden nachgeholt.", " Prüfe das Internet und versuch es noch einmal.") : "Das hat nicht geklappt. Versuch es noch einmal."); } if (b.isConnected) { b.disabled = false; b.textContent = name; } };
+  if (b.id === "abAn") await versuche("Wird eingeschaltet …", async () => { await A.einschalten(); hin(); });
+  if (b.id === "abCode") { const zu = !$("#abFeld").hidden; $("#abFeld").hidden = zu; b.setAttribute("aria-expanded", !zu); info(""); if (!zu) $("#abEin").focus(); }
+  if (b.id === "abOk") {
+    const code = A.liesCode($("#abEin").value); if (!code) { info("Der Code besteht aus 16 Buchstaben und Ziffern. Schau noch einmal auf dem anderen Gerät nach."); return; }
+    await versuche("Wird verbunden …", async () => { if (await A.verbinde(code)) hin(); else info("Zu diesem Code gibt es keine Daten. Prüfe ihn auf dem anderen Gerät."); });
+  }
+  if (b.id === "abKopieren") { try { await navigator.clipboard.writeText($("#abZeigt").textContent); b.textContent = "Kopiert"; } catch { b.textContent = "Kopieren nicht möglich"; } setTimeout(() => (b.textContent = name), 2500); }
+  if (b.id === "abJetzt") await versuche("Wird abgeglichen …", async () => { await A.gleicheAb("start"); melde(); });
+  if (b.id === "abTrennen") { A.trenne(); hin(); info("Dieses Gerät ist getrennt. Die Angaben hier bleiben, werden aber nicht mehr abgeglichen."); }
+  if (b.id === "abEnde") {
+    if (Date.now() - sicherEnde > 5000) { sicherEnde = Date.now(); b.textContent = "Wirklich beenden? Noch einmal tippen"; setTimeout(() => { if (b.isConnected && !b.disabled) b.textContent = "Überall beenden und online löschen"; }, 5000); return; }
+    sicherEnde = 0; await versuche("Wird beendet …", async () => { await A.ueberallBeenden(); hin(); info("Beendet. Die Daten im Online-Speicher sind gelöscht, die Angaben auf deinen Geräten bleiben."); });
+  }
+}
+// Ein neuerer Stand von einem anderen Gerät
+function uebernimm(m, ts) {
+  const satz = $("#satz")?.value, y = scrollY; A.aufbauen(Z, m); Z.ts = ts; ablegen(); punkt(); if (!D) return;
+  stelleUhr(); if (ort() !== "auto" && !alt && Z.werte.auto !== "keins") { nachfuehren(); autoRechnung(); }
+  zeigen(); scrollTo(0, y); if (satz && $("#satz")) { $("#satz").value = satz; $("#satz").dispatchEvent(new Event("input")); }
+}
+let getippt = 0, sicherEnde = 0; for (const e of ["input", "focusin"]) seite.addEventListener(e, () => (getippt = Date.now()));
+const tippt = () => { const a = document.activeElement; return seite.contains(a) && a.matches("input:not([type=radio],[type=checkbox],[type=range]),textarea,select") && Date.now() - getippt < 60000; };
 function fortschritt() {
   const a = wichtige(), n = a.filter(beantwortet).length; if (!$("#fort")) return;
   $("#fort").textContent = n === a.length ? "Alle wichtigen Angaben sind da." : `${n} von ${a.length} wichtigen Angaben sind da. Den Rest ersetzt die App durch Beispielwerte.`; $("#fortB").style.width = (n / a.length) * 100 + "%";
@@ -497,7 +541,7 @@ function eingabe(ev) {
 }
 let sicherLoeschen = 0;
 async function klickAngaben(ev) {
-  const b = ev.target.closest("button"); if (!b) return; const d = b.dataset;
+  const b = ev.target.closest("button"); if (!b) return; const d = b.dataset; if (b.closest("#geraete")) return klickGeraete(b);
   if (d.weiss) { const v = Z.werte[d.weiss] === "?" ? undefined : "?"; setze(d.weiss, v); neuZeichnen(d.weiss); fortschritt(); $(v ? `[data-weiss=${d.weiss}]` : `#f-${d.weiss}`)?.focus(); }
   if (d.fneu !== undefined) { setze("fenster", [...(Z.werte.fenster ?? R.BEISPIEL.fenster), { art: "NT", von: "", bis: "" }]); neuZeichnen("fenster"); }
   if (d.fweg) { setze("fenster", (Z.werte.fenster ?? R.BEISPIEL.fenster).filter((_, j) => j !== +d.fweg)); neuZeichnen("fenster"); }
@@ -508,7 +552,7 @@ async function klickAngaben(ev) {
     const w = pruefeAngaben($("#einText").value); if (!w) { $("#einInfo").textContent = "Darin habe ich keine Angaben gefunden. Tippe auf dem anderen Gerät auf „Angaben kopieren“ und füge den ganzen Text ein."; return; }
     Z.werte = w; auf = ""; speichern(); seiteAngaben(); $("#einInfo").textContent = `${Object.keys(w).length} Angaben übernommen.`;
   }
-  if (b.id === "loeschen") { if (Date.now() - sicherLoeschen > 5000) { sicherLoeschen = Date.now(); b.textContent = "Wirklich löschen? Noch einmal tippen"; setTimeout(() => { if (b.isConnected) b.textContent = "Alle Angaben löschen"; }, 5000); } else { sicherLoeschen = 0; Z = anfang(); umziehen(); auf = null; speichern(); seiteAngaben(); } }
+  if (b.id === "loeschen") { if (Date.now() - sicherLoeschen > 5000) { sicherLoeschen = Date.now(); b.textContent = "Wirklich löschen? Noch einmal tippen"; setTimeout(() => { if (b.isConnected) b.textContent = "Alle Angaben löschen"; }, 5000); } else { const an = A.verbunden(); sicherLoeschen = 0; A.trenne(); Z = anfang(); umziehen(); auf = null; speichern(); seiteAngaben(); $("#einInfo").textContent = an ? "Alles auf diesem Gerät ist gelöscht, der Abgleich ist hier getrennt. Auf deinen anderen Geräten bleibt alles." : "Alles gelöscht."; } }
 }
 
 /* ---------- Rahmen ---------- */
@@ -541,10 +585,12 @@ document.addEventListener("visibilitychange", async () => {
   if (document.hidden) return; const ruhig = () => ort() !== "angaben" && !seite.contains(document.activeElement);
   if (ruhig()) zeigen();
   if (Date.now() - geholt > 10 * 60000 && (await holePreise().catch(() => false))) { ladeArchiv(); if (ruhig()) zeigen(); }
+  A.gleicheAb("start");
 });
 fetch("betreiber.json", { cache: "no-cache" }).then((r) => r.json()).catch(() => ({})).then((b) => { const da = RECHT[ort()]; BETREIBER = b; $('footer a[href="#impressum"]').hidden = !hatKontakt(b); if (da) zeigen(); });
+A.starte({ Z: () => Z, sichere: ablegen, uebernimm, tippt, melde });
 if (RECHT[ort()]) zeigen();
 try {
-  await holePreise(); zeigen(); ladeArchiv();
+  await holePreise(); zeigen(); ladeArchiv(); A.gleicheAb("start");
 } catch { ohnePreise = "Die Preise konnten nicht geladen werden. Prüfe die Internetverbindung und öffne die App neu."; $("#stand").textContent = ""; zeigen(); }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});   // zeigt ohne Internet den letzten Stand

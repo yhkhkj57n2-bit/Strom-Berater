@@ -2,7 +2,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test tests/rechnen.test.mjs tests/impressum.test.mjs",
+    "test": "node --test tests/rechnen.test.mjs tests/impressum.test.mjs tests/abgleich.test.mjs",
     "test:browser": "node tests/browser.cjs"
   }
 }

@@ -10,7 +10,7 @@ Web-App fürs iPhone: Strompreis-Prognose für die nächsten 5 Tage, umgerechnet
 2. Auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.
 3. Die App vom Home-Bildschirm öffnen und unter „Angaben“ die eigenen Werte eintragen.
 
-Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
+Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung. Auf Wunsch gleicht die App sie verschlüsselt zwischen mehreren Geräten ab.
 
 ## Aufbau
 
@@ -21,6 +21,7 @@ Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
 | `angaben.js` | Fragen der Seite „Angaben“ |
 | `netzbetreiber.js` | Netzentgelte je Netzbetreiber und Jahr, erzeugt von `werkzeuge/netzbetreiber.py` |
 | `rechtliches.js` | Impressum und Datenschutzerklärung, ohne Kontaktdaten |
+| `abgleich.js` | Verschlüsselter Abgleich zwischen den eigenen Geräten |
 | `sw.js` | Letzter Stand ohne Internet |
 | `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
 | `daten/` | Aktuelle Preise und Archiv der Prognosen |
@@ -30,6 +31,10 @@ Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung und keine Datenbank.
 ### Impressum
 
 Name, Anschrift und E-Mail stehen im GitHub-Secret `IMPRESSUM`, eine Angabe je Zeile. Beim Ausliefern schreibt `werkzeuge/impressum.py` sie in `betreiber.json`. So landen sie auf der Seite, aber nicht in der Projekthistorie. Ohne das Secret zeigt die App kein Impressum. Das passt nur, solange sie allein in der Familie genutzt wird. Wer die App öffentlich anbietet, legt ein eigenes Secret an und prüft die Datenschutzerklärung.
+
+### Abgleich zwischen Geräten
+
+Der Abgleich braucht eine Firebase Realtime Database (kostenloser Tarif, Standort `europe-west1`) mit den Regeln aus `werkzeuge/firebase-regeln.json`. Ihre Adresse steht als `SPEICHER` in `abgleich.js`. Ist sie leer, fehlt der Abschnitt in der App. In der Datenbank liegt je Gerätegruppe ein verschlüsselter Text unter einer Nummer, die sich nur aus dem Code errechnen lässt.
 
 ### Netzentgelte erneuern
 
