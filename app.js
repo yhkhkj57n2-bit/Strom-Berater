@@ -47,6 +47,8 @@ const stundenMittel = (p) => Array.from({ length: Math.floor(N / 4) }, (_, h) =>
 // Eine Farbskala für Überblick, Detailgrafik und Wörter: Rang des Preises unter allen gezeigten Stunden, in sieben gleich großen Gruppen
 const stufen = (sort) => (x) => Math.min(6, Math.floor((sort.findIndex((y) => y >= x - 1e-9) / sort.length) * 7));
 const WORT = ["günstig", "mittel", "teuer"], GRUPPE = [0, 0, 1, 1, 1, 2, 2], KARTE = ["--g3", "--g2", "--g1", "--mitte", "--t1", "--t2", "--t3"];
+/* Farbe einer Stunde für Überblick und Detailgrafik, vergangene Stunden sind blass */
+const farbe = (stufe, vorbei) => vorbei ? `color-mix(in srgb,var(${KARTE[stufe]}) 30%,#fff)` : `var(${KARTE[stufe]})`;
 
 /* ---------- Bausteine ---------- */
 const wichtige = () => { const e = E(), w = Z.werte; return TEILE.flatMap((t) => t.felder.filter((f) => f.wichtig && (!f.wenn || f.wenn(e, w)))); };
@@ -109,7 +111,7 @@ function seitePreise() {
   <section class="innen"><h2>Die nächsten Tage auf einen Blick</h2><p class="leise klein" style="margin:6px 0 14px">Jedes Feld ist eine Stunde. <span class="mitFinger">Wische darüber oder tippe eine Stunde an.</span><span class="mitMaus">Fahr mit der Maus darüber. Ein Klick hält die Stunde fest.</span></p>
   <div class="karte">${tage().map((t) => {
     const i0 = S.findIndex((s) => s.tag === t) >> 2, pr = S[i0 * 4 + 4].prognose;
-    return `<button class="reihe" data-tag="${i0}" aria-pressed="${S[wahlH * 4].tag === t}" aria-label="${tagName(t)}, ${pr ? "Prognose" : "fester Preis"}, im Mittel ${ct(R.mittel(h.slice(i0, i0 + 24)))}"><span><b>${tagName(t, true)}</b>${pr ? "Prognose" : "fest"}</span><div class="zellen">${h.slice(i0, i0 + 24).map((x, j) => `<i data-h="${i0 + j}" class="${i0 + j < jh ? "vorbei" : i0 + j === jh ? "jetzt" : ""}" style="background-color:var(${KARTE[st(x)]})"></i>`).join("")}</div></button>`;
+    return `<button class="reihe" data-tag="${i0}" aria-pressed="${S[wahlH * 4].tag === t}" aria-label="${tagName(t)}, ${pr ? "Prognose" : "fester Preis"}, im Mittel ${ct(R.mittel(h.slice(i0, i0 + 24)))}"><span><b>${tagName(t, true)}</b>${pr ? "Prognose" : "fest"}</span><div class="zellen">${h.slice(i0, i0 + 24).map((x, j) => `<i data-h="${i0 + j}" class="${i0 + j < jh ? "vorbei" : i0 + j === jh ? "jetzt" : ""}" style="background-color:${farbe(st(x), i0 + j < jh)}"></i>`).join("")}</div></button>`;
   }).join("")}</div><div class="stunden"><span></span><span>0</span><span>6</span><span>12</span><span><span>18</span><span>24 Uhr</span></span></div>
   <div class="legende"><span>${ct(sort[0])} <span>${KARTE.map((k) => `<i style="background:var(${k})"></i>`).join("")}</span> ${ct(sort[sort.length - 1])}</span><span><i class="zwahl"></i>ausgewählt&ensp; <i class="zjetzt"></i>jetzt</span></div></section>
   <section class="innen zwei"><div><h2 id="tagTitel"></h2><div class="ablese fest" id="ablese" aria-live="polite"></div><svg class="bild" id="tagBild" tabindex="0" role="img"></svg>
@@ -134,7 +136,7 @@ function tagBild(p, h, st) {
   let s = ""; for (let v = min; v <= max; v += max - min > 50 ? 20 : 10) s += `<line x1="${L}" x2="${B}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linie)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
   hh.forEach((v, j) => {
     const x = L + j * w + 1, b = Math.min(24, w - 2), o = Math.min(y(v), y(0)), ho = Math.max(1, Math.abs(y(v) - y(0))), k = i0 + j, pr = S[k * 4].prognose, r = Math.min(4, ho, b / 2);
-    s += `<g data-h="${k}" opacity="${k < jh ? 0.3 : 1}"><path class="saeule" d="M${x},${o + ho}V${o + r}q0,${-r} ${r},${-r}h${b - 2 * r}q${r},0 ${r},${r}V${o + ho}z" fill="var(${KARTE[st(v)]})"/>${pr ? ["var(--bg)", "var(--ink)"].map((f, q) => `<line x1="${x + b / 2}" x2="${x + b / 2}" y1="${y(hi[j])}" y2="${y(lo[j])}" stroke="${f}" stroke-width="${q ? 1.5 : 4}"/>`).join("") : ""}</g>`;
+    s += `<g data-h="${k}"><path class="saeule" d="M${x},${o + ho}V${o + r}q0,${-r} ${r},${-r}h${b - 2 * r}q${r},0 ${r},${r}V${o + ho}z" fill="${farbe(st(v), k < jh)}"/>${pr ? ["var(--bg)", "var(--ink)"].map((f, q) => `<line x1="${x + b / 2}" x2="${x + b / 2}" y1="${y(hi[j])}" y2="${y(lo[j])}" stroke="${f}" stroke-width="${q ? 1.5 : 4}"/>`).join("") : ""}</g>`;
     if (k === wahlH) s += `<rect x="${x - 1}" y="${O - 8}" width="${b + 2}" height="${H - U - O + 8}" rx="4" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
   });
   [0, 6, 12, 18].forEach((j) => (s += `<text x="${L + j * w}" y="${H - 5}">${j} Uhr</text>`));
