@@ -4,9 +4,11 @@ GitHub startet geplante Laeufe oft erst 40 bis 60 Minuten spaeter und laesst man
 haeufig nach, und dieses Skript entscheidet nach deutscher Uhrzeit. Gerechnet wird, wenn
   1. seit dem letzten Rechenstand eine der Uhrzeiten in LAEUFE vergangen ist oder
   2. nach dem ersten Mittagslauf die Boersenpreise fuer morgen noch fehlen und SMARD sie jetzt hat.
+Mit --warten 45 wartet das Skript auf den naechsten Termin, wenn er hoechstens 45 Minuten entfernt ist. So startet der
+Lauf puenktlich, obwohl GitHub nur etwa alle 40 bis 60 Minuten nachfragt.
 Ausgabe fuer GitHub Actions:  faellig=ja  oder  faellig=nein
 """
-import datetime as dt, json, os, pathlib, sys, urllib.request
+import datetime as dt, json, os, pathlib, sys, time, urllib.request
 from zoneinfo import ZoneInfo
 
 ORT = ZoneInfo("Europe/Berlin")
@@ -22,6 +24,11 @@ def um(tag, zeit):
 
 def letzter_termin(jetzt):
     return max(z for n in (0, 1) for l in LAEUFE if (z := um(jetzt.date() - dt.timedelta(days=n), l)).timestamp() <= jetzt.timestamp())
+
+
+def bis_termin(jetzt):
+    """Sekunden bis zum naechsten Termin"""
+    return min(s for n in (0, 1) for l in LAEUFE if (s := um(jetzt.date() + dt.timedelta(days=n), l).timestamp() - jetzt.timestamp()) > 0)
 
 
 def morgen_fehlt(jetzt, prognose_ab):
@@ -55,6 +62,12 @@ def grund(jetzt, stand, prognose_ab, hat_morgen=smard_hat_morgen):
 if __name__ == "__main__":
     d, jetzt = json.loads(DATEN.read_text()), dt.datetime.now(ORT)
     g = grund(jetzt, d["stand"], d["prognoseAb"])
+    grenze = int(sys.argv[sys.argv.index("--warten") + 1]) * 60 if "--warten" in sys.argv else 0
+    if not g and (rest := bis_termin(jetzt)) <= grenze:
+        print(f"Warte {rest / 60:.0f} Minuten auf den naechsten Termin", flush=True)
+        time.sleep(rest + 1)
+        jetzt = dt.datetime.now(ORT)
+        g = grund(jetzt, d["stand"], d["prognoseAb"])
     print(f"{jetzt:%d.%m.%Y %H:%M} Uhr:", g or "nichts zu tun")
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:

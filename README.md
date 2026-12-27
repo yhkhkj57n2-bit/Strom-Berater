@@ -34,7 +34,7 @@ Name, Anschrift und E-Mail stehen im GitHub-Secret `IMPRESSUM`, eine Angabe je Z
 
 ### Abgleich zwischen Geräten
 
-Der Abgleich braucht eine Firebase Realtime Database (kostenloser Tarif, Standort `europe-west1`) mit den Regeln aus `werkzeuge/firebase-regeln.json`. Ihre Adresse steht als `SPEICHER` in `abgleich.js`. Ist sie leer, fehlt der Abschnitt in der App. In der Datenbank liegt je Gerätegruppe ein verschlüsselter Text unter einer Nummer, die sich nur aus dem Code errechnen lässt.
+Der Abgleich braucht eine Firebase Realtime Database (kostenloser Tarif, Standort `europe-west1`) mit den Regeln aus `werkzeuge/firebase-regeln.json`. Ihre Adresse steht als `SPEICHER` in `abgleich.js` und in der Inhaltsrichtlinie (`Content-Security-Policy`) von `index.html`. Ist sie leer, fehlt der Abschnitt in der App. In der Datenbank liegt je Gerätegruppe ein verschlüsselter Text unter einer Nummer, die sich nur aus dem Code errechnen lässt.
 
 ### Netzentgelte erneuern
 

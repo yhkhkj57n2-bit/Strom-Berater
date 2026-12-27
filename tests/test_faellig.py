@@ -35,6 +35,10 @@ class Faellig(unittest.TestCase):
         self.assertIsNone(self.grund(*a, False))
         self.assertIsNone(self.grund(*a, OSError("aus")))
 
+    def test_warten(self):
+        for jetzt, minuten in (("2026-12-27T03:49", 11), ("2026-12-26T13:11", 19), ("2026-12-26T14:14", 16), ("2026-12-26T14:30", 13.5 * 60), ("2026-12-26T23:00", 300)):
+            self.assertEqual(f.bis_termin(z(jetzt)), minuten * 60, jetzt)
+
     def test_sommerzeit(self):
         # 13:30 Uhr in Deutschland ist im Sommer 11:30 UTC, im Winter 12:30 UTC
         for tag, utc in (("2026-07-01", 11), ("2026-12-01", 12)):

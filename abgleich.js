@@ -2,7 +2,7 @@
    Aus einem Code mit 16 Zeichen entstehen auf dem Gerät eine Ablagenummer und ein Schlüssel. Online liegt unter der Nummer
    nur ein verschlüsselter Text (AES-GCM). Weder Code noch Schlüssel verlassen das Gerät.
    Zusammengeführt wird mit dem letzten gemeinsamen Stand (basis): Was nur ein Gerät geändert hat, gilt. */
-export const SPEICHER = "";      // Adresse der Firebase Realtime Database ohne Schrägstrich am Ende. Leer: Der Abgleich ist ausgeblendet.
+export const SPEICHER = "https://strom-berater-default-rtdb.europe-west1.firebasedatabase.app";      // Adresse der Firebase Realtime Database ohne Schrägstrich am Ende. Leer: Der Abgleich ist ausgeblendet.
 
 /* ---------- Code und Verschlüsselung ---------- */
 const ZEICHEN = "0123456789ABCDEFGHJKMNPQRSTVWXYZ", RUNDEN = 300000, TEXT = new TextEncoder();

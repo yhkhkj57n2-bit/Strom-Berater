@@ -15,7 +15,7 @@ jobs:
   pruefen:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 55      # wartet bis zu 45 Minuten auf den Termin
     permissions:
       contents: read
     outputs:
@@ -25,7 +25,7 @@ jobs:
         with:
           ref: main
       - id: f
-        run: python3 werkzeuge/faellig.py
+        run: python3 werkzeuge/faellig.py --warten 45
 
   daten:
     needs: pruefen
@@ -37,20 +37,31 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+    outputs:
+      neu: ${{ steps.f.outputs.faellig }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
-      - uses: actions/setup-python@v7
+      - name: Hat ein anderer Lauf das schon erledigt?
+        id: f
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "faellig=ja" >> "$GITHUB_OUTPUT"
+          else python3 werkzeuge/faellig.py; fi
+      - if: steps.f.outputs.faellig == 'ja'
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
-      - run: pip install -r requirements.txt
+      - if: steps.f.outputs.faellig == 'ja'
+        run: pip install -r requirements.txt
       - name: Preise und Wetter holen, Prognose rechnen
+        if: steps.f.outputs.faellig == 'ja'
         run: python werkzeuge/prognose.py --rueckblick 7
         env:
           OMP_NUM_THREADS: "1"
       - name: Neue Daten speichern
+        if: steps.f.outputs.faellig == 'ja'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -62,7 +73,7 @@ jobs:
 
   app:
     needs: daten
-    if: ${{ !cancelled() && (github.event_name == 'push' || needs.daten.result == 'success') }}
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.daten.outputs.neu == 'ja' && needs.daten.result == 'success') }}
     concurrency:       # liefert immer den neuesten Stand von main aus
       group: strom-berater-app
       cancel-in-progress: false
