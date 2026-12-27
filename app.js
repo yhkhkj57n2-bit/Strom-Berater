@@ -19,8 +19,12 @@ try { const x = JSON.parse(localStorage.getItem(PLATZ)); if (x?.werte) Z = { ...
 // Frühere Fassungen kannten nur eine Fahrt (Z.fahrt). Akkustand und Ladeart stehen weiter dort, die Fahrten in Z.fahrten.
 const umziehen = () => { if (!Array.isArray(Z.fahrten)) Z.fahrten = [{ km: Z.fahrt.km, tag: Z.fahrt.tag, zeit: Z.fahrt.zeit || "08:00", ende: "18:00", strecke: Z.fahrt.strecke || "gemischt", ...(Z.fahrt.tag ? {} : { bsp: true }) }]; Z.fahrt.eingabe ??= Z.fahrt.socTs; };
 umziehen(); Z.werte = netzUmziehen(Z.werte);
+// Farbe für günstige Preise. Sie steht bei den Angaben, damit der Abgleich sie mitnimmt, zählt aber nicht als Angabe.
+const FARBEN = [["gruen", "Grün"], ["blau", "Blau"]], farbwahl = () => (Z.werte.farbe === "blau" ? "blau" : "gruen");
+const faerben = () => { document.documentElement.dataset.farbe = farbwahl(); };
+faerben();
 const ablegen = () => { try { localStorage.setItem(PLATZ, JSON.stringify(Z)); } catch {} };
-function speichern() { Z.ts = Date.now(); A.geaendert(); ablegen(); punkt(); }
+function speichern() { Z.ts = Date.now(); A.geaendert(); ablegen(); punkt(); faerben(); }
 
 /* ---------- Daten ---------- */
 let D, S, N, ARCHIV = null, jetztI, jetztSek, alt = false, neuer = false, wahlH = 0;
@@ -260,7 +264,7 @@ function seiteAuto() {
   $("#satzOk").onclick = () => { if (!erkannt) return; const { soc, neue, raus } = erkannt; if (soc != null) setzeSoc(soc); if (neue.length) Z.fahrten = ordne([...Z.fahrten.filter((d) => !d.bsp && !raus.includes(d)), ...neue]); $("#satz").value = ""; $("#satzOk").hidden = true; $("#satzInfo").textContent = "Übernommen."; erkannt = null; liste(); neu(); };
   beobachte($("#autoBild"), () => autoBild()); autoZeigen();
 }
-const radio = (name, v, l, ist) => `<label><input type="radio" name="${name}" id="${name}-${esc(v)}" value="${esc(v)}" ${String(ist) === String(v) ? "checked" : ""}><span>${esc(l)}</span></label>`;
+const radio = (name, v, l, ist, vorn = "") => `<label><input type="radio" name="${name}" id="${name}-${esc(v)}" value="${esc(v)}" ${String(ist) === String(v) ? "checked" : ""}><span>${vorn}${esc(l)}</span></label>`;
 let AR;
 const kwText = (k) => nf(k, k % 1 ? 1 : 0) + " kW", uhr1 = (i) => (i >= N ? "nach der Vorschau" : `${tagName(S[i].tag)}, ${hm(i)} Uhr`);
 function autoZeigen() {
@@ -466,6 +470,7 @@ function seiteAngaben() {
   auf ??= TEILE.find((t) => teilStatus(t)[1])?.id ?? "";
   seite.innerHTML = `<section class="kopf"><h1>Deine Angaben</h1><p id="fort"></p><div class="balken"><i id="fortB"></i></div><p class="klein" style="margin-top:14px">${A.verbunden() ? "Deine Angaben werden verschlüsselt mit deinen anderen Geräten abgeglichen." : "Deine Angaben bleiben auf diesem Gerät. Niemand sonst kann sie sehen."} <a href="#datenschutz">Mehr zum Datenschutz</a></p></section>
   <section class="innen">${TEILE.map((t, j) => `<details id="t-${t.id}" ${auf === t.id ? "open" : ""}><summary><h2>${esc(t.titel)}</h2><span></span></summary><div><p>${esc(t.text)}</p>${t.felder.map(feldHtml).join("")}<p style="margin-top:22px"><button type="button" class="knopf" data-weiter="${j}">${j < TEILE.length - 1 ? "Weiter zu " + esc(TEILE[j + 1].titel) : "Fertig, Preise ansehen"}</button></p></div></details>`).join("")}
+  <fieldset class="feld" id="farbe"><legend>Farbe für günstige Preise</legend><div class="wahl">${FARBEN.map(([k, n]) => radio("f-farbe", k, n, farbwahl(), `<em class="probe" data-farbe="${k}" aria-hidden="true"><i></i><i></i><i></i></em>`)).join("")}</div><p class="hilfe">Gilt für alle Grafiken${A.verbunden() ? " und auf allen verbundenen Geräten" : ""}. Teure Preise bleiben rot. Mit einer Rot-Grün-Schwäche ist Blau besser zu erkennen.</p></fieldset>
   ${geraeteHtml()}<div class="stapel" style="margin-top:26px"><button type="button" class="knopf zart" id="kopieren">Angaben kopieren</button> <button type="button" class="knopf zart" id="einfuegen" aria-expanded="false">Angaben einfügen</button> <button type="button" class="knopf zart" id="loeschen">Alle Angaben löschen</button>
   <div id="einfuegeFeld" hidden><label for="einText">Kopierte Angaben hier einfügen</label><textarea id="einText" placeholder="Meine Angaben für den Strom-Berater: …"></textarea><button type="button" class="knopf" id="einOk" style="margin-top:10px">Angaben übernehmen</button></div>
   <p class="klein" id="einInfo" role="status"></p><p class="klein leise">Mit „Angaben kopieren“ und „Angaben einfügen“ bringst du deine Werte ${A.SPEICHER ? "einmalig auf ein anderes Gerät, zum Beispiel für jemanden in deinem Haushalt. Fahrten und Akkustand sind nicht dabei." : "auf ein anderes Gerät. Fahrten und Akkustand gibst du dort neu ein."}</p></div></section>`;
@@ -508,7 +513,7 @@ async function klickGeraete(b) {
 }
 // Ein neuerer Stand von einem anderen Gerät
 function uebernimm(m, ts) {
-  const satz = $("#satz")?.value, y = scrollY; A.aufbauen(Z, m); Z.ts = ts; ablegen(); punkt(); if (!D) return;
+  const satz = $("#satz")?.value, y = scrollY; A.aufbauen(Z, m); Z.ts = ts; ablegen(); punkt(); faerben(); if (!D) return;
   stelleUhr(); if (ort() !== "auto" && !alt && Z.werte.auto !== "keins") { nachfuehren(); autoRechnung(); }
   zeigen(); scrollTo(0, y); if (satz && $("#satz")) { $("#satz").value = satz; $("#satz").dispatchEvent(new Event("input")); }
 }
@@ -526,6 +531,7 @@ const zahlAus = (s) => { const t = s.trim().replace(/\s/g, ""), x = Number(t.inc
 const NETZFELDER = ["netzInfo", "netzAP", "netzHT", "netzNT", "fenster", "quartale"];
 function eingabe(ev) {
   const el = ev.target, d = el.dataset, id = (el.id || "").replace(/^f-/, "");
+  if (el.name === "f-farbe") return setze("farbe", el.value);
   if (!el.closest("details")) return;
   if (d.fz) { const [j, n] = d.fz.split("."), l = structuredClone(Z.werte.fenster ?? R.BEISPIEL.fenster); l[j][n] = el.value; return setze("fenster", l); }
   if (d.q) return setze("quartale", $$("[data-q]:checked").map((x) => +x.dataset.q));
@@ -552,7 +558,7 @@ async function klickAngaben(ev) {
   if (b.id === "einfuegen") { const zu = !$("#einfuegeFeld").hidden; $("#einfuegeFeld").hidden = zu; b.setAttribute("aria-expanded", !zu); $("#einInfo").textContent = ""; if (!zu) $("#einText").focus(); }
   if (b.id === "einOk") {
     const w = pruefeAngaben($("#einText").value); if (!w) { $("#einInfo").textContent = "Darin habe ich keine Angaben gefunden. Tippe auf dem anderen Gerät auf „Angaben kopieren“ und füge den ganzen Text ein."; return; }
-    Z.werte = w; auf = ""; speichern(); seiteAngaben(); $("#einInfo").textContent = `${Object.keys(w).length} Angaben übernommen.`;
+    Z.werte = { ...w, ...(Z.werte.farbe && { farbe: Z.werte.farbe }) }; auf = ""; speichern(); seiteAngaben(); $("#einInfo").textContent = `${Object.keys(w).length} Angaben übernommen.`;
   }
   if (b.id === "loeschen") { if (Date.now() - sicherLoeschen > 5000) { sicherLoeschen = Date.now(); b.textContent = "Wirklich löschen? Noch einmal tippen"; setTimeout(() => { if (b.isConnected) b.textContent = "Alle Angaben löschen"; }, 5000); } else { const an = A.verbunden(); sicherLoeschen = 0; A.trenne(); Z = anfang(); umziehen(); auf = null; speichern(); seiteAngaben(); $("#einInfo").textContent = an ? "Alles auf diesem Gerät ist gelöscht, der Abgleich ist hier getrennt. Auf deinen anderen Geräten bleibt alles." : "Alles gelöscht."; } }
 }

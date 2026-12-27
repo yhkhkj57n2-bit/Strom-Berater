@@ -11,6 +11,7 @@ Web-App fürs iPhone: Strompreis-Prognose für die nächsten 5 Tage, umgerechnet
 3. Die App vom Home-Bildschirm öffnen und unter „Angaben“ die eigenen Werte eintragen.
 
 Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung. Auf Wunsch gleicht die App sie verschlüsselt zwischen mehreren Geräten ab.
+Günstige Preise sind grün. Unter „Angaben“ lässt sich Blau wählen, das auch mit Rot-Grün-Schwäche gut zu erkennen ist.
 
 ## Aufbau
 
