@@ -4,6 +4,7 @@ import { NETZBETREIBER } from "./netzbetreiber.js";
 import { BEISPIEL, inListe } from "./rechnen.js";
 
 const WN = ["?", "Weiß ich nicht"], JA = [[true, "Ja"], [false, "Nein"]];
+const mitPV = (e, w) => w.hatPV === "ja", mitWP = (e, w) => w.hatPV === "ja" && w.hatWP === true;
 
 // Ungefähre Werte: nutzbarer Akku (kWh), Alltagsverbrauch (kWh/100 km), Ladeleistung an der Wallbox (kW)
 export const AUTOS = [
@@ -52,15 +53,20 @@ export const TEILE = [
     { id: "verlust", typ: "zahl", name: "Ladeverluste", einheit: "%", wenn: hatAuto, hilfe: "Ein Teil des Stroms geht beim Laden als Wärme verloren." },
     { id: "laden", typ: "zeiten", name: "Wann steht das Auto werktags zu Hause?", ids: ["ladenWerktagVon", "ladenWerktagBis"], wenn: hatAuto, hilfe: "Leer heißt: immer. Am Wochenende rechnet die App rund um die Uhr." },
   ] },
-  { id: "pv", titel: "Photovoltaik und Speicher", text: "Wird gespeichert, aber noch nicht mitgerechnet.", felder: [
-    { id: "hatPV", typ: "wahl", name: "Hast du eine Photovoltaikanlage?", wichtig: true, opt: [["ja", "Ja"], ["geplant", "Geplant"], ["nein", "Nein"]] },
-    { id: "pvKWp", typ: "zahl", name: "Größe der Anlage", einheit: "kWp", ohne: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV) },
-    { id: "speicher", typ: "zahl", name: "Batteriespeicher", einheit: "kWh", ohne: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV) },
-    { id: "einspeisung", typ: "zahl", name: "Einspeisevergütung", einheit: "ct/kWh", ohne: true, wenn: (e, w) => w.hatPV === "ja" },
+  { id: "pv", titel: "Photovoltaik und Speicher", text: "Damit rechnet die App deinen eigenen Strom beim Laden des Autos ein. Es geht um Haushalt, Wärmepumpe und Wallbox an einem gemeinsamen Zähler.", felder: [
+    { id: "hatPV", typ: "wahl", name: "Hast du eine Photovoltaikanlage?", wichtig: true, opt: [["ja", "Ja"], ["geplant", "Geplant"], ["nein", "Nein"]], hilfe: "Eingerechnet wird sie erst bei „Ja“." },
+    { id: "pvKWp", typ: "zahl", name: "Größe der Anlage", einheit: "kWp", ohne: true, wichtig: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV) },
+    { id: "pvDach", typ: "wahl", name: "Wohin zeigt das Dach?", wichtig: true, opt: [["sued", "Süden"], ["suedost", "Südosten"], ["suedwest", "Südwesten"], ["ost", "Osten"], ["west", "Westen"], ["ostwest", "Osten und Westen"]], wenn: mitPV },
+    { id: "einspeisung", typ: "zahl", name: "Einspeisevergütung", einheit: "ct/kWh", wenn: mitPV, hilfe: "So viel bekommst du für jede Kilowattstunde, die du ins Netz gibst. Diesen Betrag rechnet die App für eigenen Strom im Auto." },
+    { id: "haushalt", typ: "zahl", name: "Stromverbrauch im Haushalt pro Jahr", einheit: "kWh", wichtig: true, wenn: mitPV, hilfe: "Ohne Auto und Wärmepumpe. Grob reicht: zwei Personen etwa 3.000, vier Personen etwa 4.000 kWh." },
+    { id: "hatWP", typ: "wahl", name: "Hast du eine Wärmepumpe?", wichtig: true, opt: JA, wenn: mitPV },
+    { id: "wpVerbrauch", typ: "zahl", name: "Stromverbrauch der Wärmepumpe pro Jahr", einheit: "kWh", wichtig: true, wenn: mitWP, hilfe: "Steht oft in der App oder am Gerät. Grob reicht." },
+    { id: "wpZaehler", typ: "wahl", name: "Hat die Wärmepumpe einen eigenen Zähler?", opt: JA, wenn: mitWP, hilfe: "Dann bekommt sie meist keinen Strom vom Dach und zählt hier nicht mit." },
+    { id: "speicher", typ: "zahl", name: "Batteriespeicher", einheit: "kWh", ohne: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV), hilfe: "Wird noch nicht mitgerechnet." },
   ] },
 ];
 
-export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], speicher: [0, 200], einspeisung: [0, 60] };
+export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], speicher: [0, 200], einspeisung: [0, 60], haushalt: [300, 30000], wpVerbrauch: [300, 40000] };
 
 // Früher war der Netzbetreiber ein freies Textfeld. Hier wird daraus ein Eintrag der Liste, wenn der Name passt.
 const glatt = (s) => s.toLowerCase().replace(/ß/g, "ss").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/\b(gmbh|ag|co|kg|mbh)\b/g, "").replace(/[^a-z0-9]/g, "");

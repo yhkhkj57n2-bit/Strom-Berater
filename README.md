@@ -19,6 +19,7 @@ Günstige Preise sind grün. Unter „Angaben“ lässt sich Blau wählen, das a
 |---|---|
 | `index.html`, `stil.css`, `app.js` | Oberfläche |
 | `rechnen.js` | Endpreis, Ladeplan, Auswertung der Prognose |
+| `sonne.js` | Ertrag der eigenen Photovoltaikanlage, Verbrauch von Haushalt und Wärmepumpe |
 | `angaben.js` | Fragen der Seite „Angaben“ |
 | `netzbetreiber.js` | Netzentgelte je Netzbetreiber und Jahr, erzeugt von `werkzeuge/netzbetreiber.py` |
 | `rechtliches.js` | Impressum und Datenschutzerklärung, ohne Kontaktdaten |

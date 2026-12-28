@@ -17,3 +17,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## Schriften
 
 Red Hat Text und Red Hat Display, SIL Open Font License 1.1, Text in `schrift/LIZENZ-OFL.txt`.
+
+## Haushaltsprofil in `sonne.js`
+
+Standardlastprofil H25 des BDEW (2025), übernommen aus dem Paket [standardlastprofile](https://github.com/flrd/standardlastprofile), dort unter CC0 1.0 veröffentlicht. Die Werte wurden mit der Dynamisierungsfunktion auf Monate umgerechnet und zu Stunden zusammengefasst.

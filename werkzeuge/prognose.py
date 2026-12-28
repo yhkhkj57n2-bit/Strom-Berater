@@ -20,6 +20,7 @@ ORTE = {"nord": (54.3, 9.1), "nordwest": (53.0, 8.0), "ost": (52.4, 12.5),
         "mitte": (51.0, 9.5), "west": (51.2, 6.8), "sued": (48.4, 11.0)}
 RANG = {"n": 1, "v": 2, "e": 3}                 # eine bessere Quelle wird nie durch eine schlechtere ersetzt
 SONNE = ["nord", "ost", "west", "sued"]          # Stationen mit lueckenlosen Strahlungsdaten
+NACHBARN = {"nordwest": ["nord", "west"], "mitte": ["ost", "west", "sued"]}     # springen ein, wenn dort Strahlungsdaten fehlen
 # Bestimmt am Rueckblick 25.10. bis 24.12.2026 mit den damaligen Wettervorhersagen: So liegen bei 1, 3 und 5 Tagen
 # Vorlauf jeweils rund 80 % der Stunden in der Spanne.
 SPANNE_BASIS, SPANNE_JE_TAG = 28.0, 7.0          # EUR/MWh
@@ -94,6 +95,12 @@ def lade_wetter(von, bis):
         d.index = pd.to_datetime(d.pop("timestamp"), utc=True)
         je_ort[o] = d[~d.index.duplicated()].sort_index().astype(float).interpolate(limit=6)
     return pd.concat(je_ort, axis=1)
+
+
+def strahlung(wetter, stunden):
+    """Einstrahlung je Region in kWh/m2 fuer die Stunde ab dem Zeitpunkt. Der Wetterdienst meldet sie immer fuer die Stunde davor."""
+    danach = wetter.xs("solar", axis=1, level=1).reindex(stunden + pd.Timedelta(hours=1))
+    return {o: [round(max(0.0, float(x)), 3) for x in danach[o].fillna(danach[NACHBARN.get(o, SONNE)].mean(axis=1)).ffill().fillna(0)] for o in ORTE}
 
 
 def lade_vorhersagefehler(tage_zurueck):
@@ -304,6 +311,7 @@ def main():
         "temp": {o: [round(float(x), 1) for x in wst[(o, "temperature")]] for o in ORTE},
         "wind": [round(float(x), 1) for x in wst.xs("wind_speed", axis=1, level=1).mean(axis=1)],
         "sonne": [round(float(x), 3) for x in wst[[(o, "solar") for o in SONNE]].mean(axis=1)],
+        "strahlung": strahlung(wetter, st),
     }, separators=(",", ":")))
     print("bekannt bis", ab.tz_convert(TZ), "| Vorschau bis", ende, "| Trainingsstunden", len(X))
     t = P.m.groupby(raster.tz_convert(TZ).date).agg(["min", "mean", "max"]) / 10

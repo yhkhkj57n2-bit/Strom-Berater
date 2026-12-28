@@ -1,4 +1,5 @@
 import * as R from "./rechnen.js";
+import * as X from "./sonne.js";
 import { TEILE, AUTOS, GRENZE, pruefeAngaben, netzUmziehen } from "./angaben.js";
 import { NETZBETREIBER, NETZ_STAND } from "./netzbetreiber.js";
 import { impressum, datenschutz, hatKontakt } from "./rechtliches.js";
@@ -35,6 +36,14 @@ function preis(geraet = "", reihe = "boerse") {
   if (!gemerkt.has(k)) { if (gemerkt.size > 30) gemerkt.clear(); gemerkt.set(k, R.preisreihe(e, S, D[reihe], geraet)); }
   return gemerkt.get(k);
 }
+// Eigene Sonne je Viertelstunde in kW, null ohne Anlage. Hat die Wallbox einen eigenen Zähler, kommt der Strom vom Dach dort nicht an.
+function sonne() {
+  const e = E(), o = R.REGION(Z.werte.plz), k = "sonne" + JSON.stringify([o, e.hatPV, e.pvKWp, e.pvDach, e.haushalt, e.hatWP, e.wpVerbrauch, e.wpZaehler]);
+  if (!gemerkt.has(k)) gemerkt.set(k, X.eigeneSonne(e, D, o, S)); return gemerkt.get(k);
+}
+const wallboxGetrennt = (e) => e.modul === "2" && !!e.zaehlerAuto, sonneAuto = () => (wallboxGetrennt(E()) ? null : sonne()), ladeKW = (e) => Math.min(e.wallbox, e.autoKW);
+// Preis beim Laden: Netzstrom und eigene Sonne gemischt
+function ladepreis(reihe) { const e = E(), p = preis("auto", reihe), s = sonneAuto(); return s ? X.mischpreis(p, s.rest, ladeKW(e), e.einspeisung) : p; }
 function stelleUhr() {
   const n = Date.now() / 1000, ende = D.start + S.length * D.schritt;
   alt = n >= ende - 86400 || n < D.start; jetztSek = alt ? D.stand : n; neuer = !alt && n >= D.prognoseAb - 11 * 3600;
@@ -121,6 +130,8 @@ function seitePreise() {
   <section class="innen zwei"><div><h2 id="tagTitel"></h2><div class="ablese fest" id="ablese" aria-live="polite"></div><svg class="bild" id="tagBild" tabindex="0" role="img"></svg>
   <div class="legende woerter">${WORT.map((w, i) => `<span><span>${KARTE.filter((_, j) => GRUPPE[j] === i).map((k) => `<i style="background:var(${k})"></i>`).join("")}</span>${w}</span>`).join("")}<span id="blass"></span></div></div>
   <div><h2 id="teileTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="teileText"></p><dl class="teile eng" id="teile"></dl></div></section>
+  ${sonne() ? `<section class="innen" id="sonneTeil"><h2 id="sonneTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="sonneSumme"></p><div class="ablese fest" id="sonneAblese" aria-live="polite"></div><svg class="bild" id="sonneBild" role="img"></svg>
+  <div class="legende woerter"><span><span><i style="background:var(--sonne)"></i></span>übrig, zum Beispiel fürs Auto</span><span><span><i style="background:var(--normal)"></i></span>${sonne().wp.some((x) => x) ? "brauchen Haushalt und Wärmepumpe" : "braucht der Haushalt"}</span></div></section>` : ""}
   <section class="innen"><details><summary><b>Alle Werte des Tages</b></summary><div class="scroll" id="tabelle"></div></details></section>
   <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0). Wetter: Deutscher Wetterdienst über Bright Sky. Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung dynamic_energy_fees (MIT-Lizenz). Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
   const male = () => tagBild(p, h, st);
@@ -160,6 +171,24 @@ function tagBild(p, h, st) {
   $("#teileTitel").textContent = `Woraus die ${ct(m("summe"))} bestehen`;
   $("#teileText").textContent = `${tag}, ${S[i].h} bis ${S[i].h + 1} Uhr, in ct/kWh`;
   $("#teile").innerHTML = L2.map(([n, x]) => `<div><dt>${esc(n)}</dt><dd>${nf(x, 2)}</dd><i style="width:${Math.max(0, (x / g) * 100)}%"></i></div>`).join("") + `<div class="summe"><dt>Endpreis</dt><dd>${nf(m("summe"), 2)}</dd></div>${e.modul === "1" || e.modul === "3" ? `<div><dt class="leise">Modul 1 bringt zusätzlich etwa ${nf(R.modul1Jahr(e, S[i].jahr), 0)} € im Jahr, unabhängig von der Uhrzeit.</dt></div>` : ""}`;
+  sonnenBild((k) => { wahlH = k; tagBild(p, h, st); });
+}
+/* Eigene Sonne am gewählten Tag: grau der Teil für Haushalt und Wärmepumpe, gelb der Rest. Die Auswahl gilt gemeinsam mit den Preisgrafiken. */
+function sonnenBild(waehle) {
+  const svg = $("#sonneBild"), s = sonne(); if (!svg || !s) return;
+  const i0 = Math.floor(wahlH / 24) * 24, n = Math.min(24, (N >> 2) - i0), B = svg.clientWidth || 340, H = 170, L = 30, U = 24, O = 12, jh = jetztI >> 2, wert = (k, j) => s[k][(i0 + j) * 4], summe = (k) => Array.from({ length: n }, (_, j) => wert(k, j)).reduce((a, b) => a + b, 0);
+  const hoch = Math.max(...s.ertrag, 0.9), schritt = [0.5, 1, 2, 5, 10, 20, 50].find((x) => hoch / x <= 4) ?? 100, max = Math.ceil(hoch / schritt) * schritt, y = (v) => O + (H - O - U) * (1 - v / max), w = (B - L) / 24, blass = (c, j) => (i0 + j < jh ? `color-mix(in srgb,var(${c}) 30%,#fff)` : `var(${c})`);
+  let t = ""; for (let v = 0; v <= max + 1e-9; v += schritt) t += `<line x1="${L}" x2="${B}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linie)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${nf(v, schritt % 1 ? 1 : 0)}</text>`;
+  for (let j = 0; j < n; j++) {
+    const x = L + j * w + 1, b = Math.min(24, w - 2), g = wert("ertrag", j), r = wert("rest", j), selbst = g - r, balken = (v0, v1, c) => (v1 - v0 > 0.01 ? `<rect class="saeule" x="${x}" y="${y(v1)}" width="${b}" height="${Math.max(1, y(v0) - y(v1))}" fill="${blass(c, j)}"/>` : "");
+    t += `<g>${balken(0, selbst, "--normal")}${balken(selbst, g, "--sonne")}</g>`; if (i0 + j === wahlH) t += `<rect x="${x - 1}" y="${O - 8}" width="${b + 2}" height="${H - U - O + 8}" rx="4" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+  }
+  [0, 6, 12, 18].forEach((j) => (t += `<text x="${L + j * w}" y="${H - 5}">${j} Uhr</text>`));
+  svg.setAttribute("viewBox", `0 0 ${B} ${H}`); svg.style.height = H + "px"; svg.innerHTML = t; wischen(svg, L, (a) => { const k = i0 + Math.floor(a * n); if (k !== wahlH) waehle(k); });
+  const j = wahlH - i0, g = summe("ertrag"), r = summe("rest"), tag = tagName(S[wahlH * 4].tag), wp = wert("wp", j), satz = g < 0.5 ? "Die Anlage liefert voraussichtlich fast nichts." : `Die Anlage liefert voraussichtlich ${nf(g, 0)} kWh. ${r < 0.5 ? "Davon bleibt fast nichts übrig." : `Davon ${nf(r, 0) === "1" ? "ist" : "sind"} ${nf(r, 0)} kWh übrig.`}`;
+  $("#sonneTitel").textContent = `Eigene Sonne: ${mitten(tag)}`; $("#sonneSumme").textContent = `${satz} Geschätzt aus der Wettervorhersage für deine Region.`;
+  $("#sonneAblese").innerHTML = `<b>${nf(wert("rest", j))} kW</b><span>übrig von ${S[wahlH * 4].h} bis ${S[wahlH * 4].h + 1} Uhr<br>Anlage ${nf(wert("ertrag", j))}, Haushalt ${nf(wert("haus", j))}${wp ? `, Wärmepumpe ${nf(wp)}` : ""} kW</span>`;
+  svg.setAttribute("aria-label", `Eigene Sonne in kW je Stunde, ${tag}. ${satz}`);
 }
 const temp = () => D.temp[R.REGION(Z.werte.plz)];
 /* ---------- Seite Auto ---------- */
@@ -205,7 +234,7 @@ function neuesZiel() {
   const t = freieTage(), belegt = Z.fahrten.filter((f) => f.ziel != null).map((f) => f.tag); return { ziel: 80, tag: t.find((x) => x > heute() && !belegt.includes(x)) ?? t[t.length - 1], zeit: "08:00" };
 }
 function autoRechnung() {
-  const e = E(), p = preis("auto"), erlaubt = R.ladeErlaubt(e, S), alle = Z.fahrten.map(mitIndex).filter((f) => f.bis > jetztSek);
+  const e = E(), p = ladepreis(), erlaubt = R.ladeErlaubt(e, S), alle = Z.fahrten.map(mitIndex).filter((f) => f.bis > jetztSek);
   // Fahrt läuft gerade: Der Plan beginnt mit dem Akkustand bei der Rückkehr
   const lauf = alle.filter((f) => f.ziel == null && f.von <= jetztSek).map((f) => ({ ...f, rest: (anteil(e, f) * (f.bis - jetztSek)) / (f.bis - f.von) })), soc = Math.max(0, Z.fahrt.soc - lauf.reduce((s, f) => s + f.rest, 0));
   const o = { soc, fahrten: alle, weise: Z.fahrt.weise, jetzt: jetztI, temp: temp(), erlaubt }, r = R.fahrtenplan(e, p, o);
@@ -216,7 +245,8 @@ function autoRechnung() {
     Z.plan = r.abschnitte ? r.stuecke.map((x) => [D.start + x.i * D.schritt, Math.round(((x.kwh * (1 - e.verlust / 100)) / e.akku) * 1e5) / 1e3]) : null;
     alle.forEach((f) => { if (f.ziel == null) Z.fahrten[f.nr].p = Math.round(anteil(e, f) * 100) / 100; }); ablegen();
   }
-  return { ...r, e, p, lauf, socRueck: soc, vorbei: Z.fahrten.length - alle.length };
+  const s = sonneAuto(), vomDach = (st) => (s ? st.reduce((x, y) => x + y.kwh * X.sonnenanteil(s.rest[y.i], ladeKW(e)), 0) : 0);
+  return { ...r, e, p, s, vomDach, lauf, socRueck: soc, vorbei: Z.fahrten.length - alle.length };
 }
 const tagWahl = (f, j) => `<div><label for="tag${j}">Tag</label><select id="tag${j}" data-n="tag">${[...new Set([f.tag, ...freieTage()])].sort().map((t) => `<option value="${esc(t)}" ${t === f.tag ? "selected" : ""}>${tagName(t)}</option>`).join("")}</select></div>`;
 const feldZiel = (f, j) => `<fieldset class="fahrt" data-j="${j}"><legend class="kopfzeile"><span>Ladeziel</span></legend><button type="button" class="weg" data-fahrtweg="${j}" aria-label="Ladeziel entfernen">×</button>
@@ -279,22 +309,24 @@ function autoZeigen() {
   else {
     const bl = R.bloecke(stuecke), spart = sofort != null ? sofort - kosten : 0, kwh = stuecke.reduce((s, x) => s + x.kwh, 0);
     k.innerHTML = `<p>${bl.length > 1 ? "Lade dein Auto zuerst" : "Lade dein Auto"}</p><h1>${spanne(bl[0].von, bl[0].bis)}</h1>
-    <div class="zahlen" style="margin:18px 0 0"><div><b>${euro(kosten)}</b><span>${F.length > 1 ? `für ${alles}` : "Ladekosten"}</span></div>${spart > 0.005 ? `<div><b>${euro(spart)}</b><span>gespart gegenüber sofort laden</span></div>` : ""}<div><b>${nf(kwh)} kWh</b><span>in ${bl.length === 1 ? "einer Ladung" : `${bl.length} Ladungen`}, zusammen ${dauer(kwh / AR.kw)}</span></div></div>${hin}`;
+    <div class="zahlen" style="margin:18px 0 0"><div><b>${euro(kosten)}</b><span>${F.length > 1 ? `für ${alles}` : "Ladekosten"}</span></div>${spart > 0.005 ? `<div><b>${euro(spart)}</b><span>gespart gegenüber sofort laden</span></div>` : ""}<div><b>${nf(kwh)} kWh</b><span>in ${bl.length === 1 ? "einer Ladung" : `${bl.length} Ladungen`}, zusammen ${dauer(kwh / AR.kw)}</span></div>${AR.vomDach(stuecke) > 0.5 ? `<div><b>${nf(AR.vomDach(stuecke))} kWh</b><span>davon eigene Sonne</span></div>` : ""}</div>${hin}`;
   }
   const L = AR.lauf.map((f) => [-1, `<li><b>Gerade unterwegs</b><strong>${nf(f.km, 0)} km</strong><span>Rückkehr ${f.zurueck >= N ? "" : mitten(uhr1(f.zurueck)) + " "}mit etwa ${nf(AR.socRueck, 0)} %</span></li>`]);
   F.forEach((f, j) => {
     const a = abschnitte?.[j];
-    if (a?.stuecke.length) { let v = a.socVon; const bl = R.bloecke(a.stuecke); for (const b of bl) { const st = a.stuecke.filter((x) => x.i >= b.von && x.i < b.bis), g = st.reduce((s, x) => s + x.kwh, 0), n = b === bl.at(-1) ? a.socBis : Math.min(100, v + ((g * (1 - e.verlust / 100)) / e.akku) * 100); L.push([b.von, `<li><b><i class="f1 marke"></i>Laden: ${mitten(spanne(b.von, b.bis))}</b><strong>${euro(R.kostenVon(st, AR.p))}</strong><span>von ${nf(v, 0)} auf ${nf(n, 0)} %, ${nf(g)} kWh für je ${ct((R.kostenVon(st, AR.p) / g) * 100)}${S[b.von].prognose ? " (Prognose)" : ""}</span></li>`]); v = n; } }
+    if (a?.stuecke.length) { let v = a.socVon; const bl = R.bloecke(a.stuecke); for (const b of bl) { const st = a.stuecke.filter((x) => x.i >= b.von && x.i < b.bis), g = st.reduce((s, x) => s + x.kwh, 0), n = b === bl.at(-1) ? a.socBis : Math.min(100, v + ((g * (1 - e.verlust / 100)) / e.akku) * 100); L.push([b.von, `<li><b><i class="f1 marke"></i>Laden: ${mitten(spanne(b.von, b.bis))}</b><strong>${euro(R.kostenVon(st, AR.p))}</strong><span>von ${nf(v, 0)} auf ${nf(n, 0)} %, ${nf(g)} kWh für je ${ct((R.kostenVon(st, AR.p) / g) * 100)}${S[b.von].prognose ? " (Prognose)" : ""}${AR.vomDach(st) > 0.05 ? `, davon ${nf(AR.vomDach(st))} kWh eigene Sonne` : ""}</span></li>`]); v = n; } }
     if (f.ziel != null) L.push([f.ab, `<li><b>Ladeziel: ${mitten(uhr1(f.ab))}</b><strong>${nf(f.ziel, 0)} %</strong><span>${a ? `Akkustand dann ${nf(a.socBis, 0)} %` : "noch nicht erreichbar"}</span></li>`]);
     else L.push([f.ab, `<li><b>Fahrt: ${mitten(uhr1(f.ab))}</b><strong>${nf(f.km, 0)} km</strong><span>${a ? `Start mit ${nf(a.socBis, 0)} %, Rückkehr ${f.zurueck >= N ? "" : `${S[f.zurueck].tag === S[f.ab].tag ? "" : mitten(tagName(S[f.zurueck].tag)) + " "}${hm(f.zurueck)} Uhr `}mit ${nf(a.socNach, 0)} %` : `braucht ${nf(f.fahrt, 0)} kWh`}${f.unterwegs > 0.5 ? `. Unterwegs etwa ${nf(f.unterwegs, 0)} kWh nachladen` : ""}</span></li>`]);
   });
   $("#fahrplan").innerHTML = L.map((x) => x[1]).join("") || `<li><span>Noch keine Fahrt geplant.</span></li>`;
   if (AR.ausweich) T.push(`<div class="hinweis"><b>Am Stück passt es nicht</b><p>Die Ladezeiten sind dafür zu kurz. Der Plan verteilt das Laden deshalb auf mehrere Blöcke.</p></div>`);
   if (sicher?.abschnitte && sicher.kosten - kosten > 0.05) {
-    const lo = R.kostenVon(stuecke, preis("auto", "tief")), hi = R.kostenVon(stuecke, preis("auto", "hoch")), sb = R.bloecke(sicher.abschnitte[0].stuecke);
+    const lo = R.kostenVon(stuecke, ladepreis("tief")), hi = R.kostenVon(stuecke, ladepreis("hoch")), sb = R.bloecke(sicher.abschnitte[0].stuecke);
     T.push(`<div class="hinweis"><b>Warten lohnt sich wahrscheinlich</b><p>Die erste Ladezeit beruht auf der Prognose. Alle Ladungen kosten wahrscheinlich zwischen ${euro(lo)} und ${euro(hi)}. Wenn du ${F[0].ziel != null ? "bis zum ersten Ladeziel" : "vor der ersten Fahrt"} nur feste Börsenpreise nutzen willst, lade ${sb.length === 1 ? mitten(spanne(sb[0].von, sb[0].bis)) : `in ${sb.length} Blöcken ab ${mitten(uhr1(sb[0].von))}`}. Dann kostet alles zusammen etwa ${euro(sicher.kosten)}. Neue Börsenpreise kommen meist zwischen 13:15 und 14:30 Uhr.</p></div>`);
   }
   if (abschnitte?.some((a) => a.stuecke.length && a.socBis > 80.5)) T.push(`<p class="klein leise">Du lädst über 80 %. Für den Akku ist es besser, wenn das Auto danach nicht lange voll steht.</p>`);
+  if (e.hatPV === "ja" && abschnitte && F.length) T.push(`<p class="klein leise" id="sonneText">${!(e.pvKWp > 0) ? `Trag unter <a href="#angaben" style="color:var(--akzent)">Angaben</a> die Größe deiner Photovoltaikanlage ein, dann rechnet die App die eigene Sonne mit.` : wallboxGetrennt(e) ? "Deine Wallbox hat einen eigenen Zähler. Strom vom Dach kommt dort meist nicht an und zählt deshalb nicht mit."
+    : !AR.s ? "Die Sonnenvorhersage fehlt gerade. Gerechnet ist nur mit Netzstrom." : `${AR.vomDach(stuecke) > 0.05 ? `Eigene Sonne zählt mit ${ct(e.einspeisung)} je kWh, denn diese Einspeisevergütung entgeht dir.` : "Eigene Sonne ist eingerechnet, bringt in diesen Ladezeiten aber nichts fürs Auto."} Den Ertrag schätzt die App aus dem Wetter, sie misst ihn nicht.${e.speicher > 0 ? " Dein Batteriespeicher ist noch nicht eingerechnet." : ""}`}</p>`);
   if (AR.vorbei) T.push(`<p class="klein leise">${AR.vorbei === 1 ? "Ein Eintrag liegt" : `${AR.vorbei} Einträge liegen`} in der Vergangenheit und zählt nicht mit. Prüfe Tag und Uhrzeit.</p>`.replace(/(liegen in der Vergangenheit und) zählt/, "$1 zählen"));
   if (F.length) T.push(`<p class="klein leise">Gerechnet mit ${nfa ? `${[...new Set(F.filter((f) => f.ziel == null).map((f) => nf(f.verbrauch)))].join(" / ")} kWh/100 km je nach Temperatur und Strecke, ` : ""}${nf(e.akku, 0)} kWh Akku, ${nf(e.reserve, 0)} % Reserve, ${kwText(AR.kw ?? Math.min(e.wallbox, e.autoKW))} und ${nf(e.verlust, 0)} % Ladeverlust. <a href="#angaben" style="color:var(--akzent)">Ändern</a></p>`);
   $("#zielLegende").hidden = !nz; $("#autoTexte").innerHTML = T.join(""); autoBild();
@@ -302,7 +334,7 @@ function autoZeigen() {
 const dauer = (h) => { const m = Math.round((h * 60) / 5) * 5; return m < 60 ? `${m} Min.` : `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ""}`; };
 function autoBild(ziel) {
   const svg = $("#autoBild"); if (!svg || !AR?.abschnitte || !AR.F.length) return; const { p, F, stuecke, abschnitte, e } = AR, a = jetztI, bis = Math.min(N, Math.max(a + 8, F.at(-1).zurueck)), n = bis - a, B = svg.clientWidth || 340, H = 230, L = 34, U = 24, O = 14;
-  const lo = preis("auto", "tief"), hi = preis("auto", "hoch"), sl = (r) => r.slice(a, bis), max = Math.ceil(Math.max(...sl(hi)) / 10) * 10, min = Math.min(0, Math.floor(Math.min(...sl(lo)) / 10) * 10);
+  const lo = ladepreis("tief"), hi = ladepreis("hoch"), sl = (r) => r.slice(a, bis), max = Math.ceil(Math.max(...sl(hi)) / 10) * 10, min = Math.min(0, Math.floor(Math.min(...sl(lo)) / 10) * 10);
   const x = (i) => L + ((i - a) / n) * (B - L), y = (v) => O + (H - O - U) * (1 - (v - min) / (max - min)), weg = (r, von = a) => { let d = ""; for (let i = von; i < bis; i++) d += `${i === von ? "M" : "L"}${x(i).toFixed(1)},${y(r[i]).toFixed(1)}H${x(i + 1).toFixed(1)}`; return d; };
   const fahrtBand = (h) => [...AR.lauf.map((f) => ({ ...f, ab: a })), ...F.filter((f) => f.ziel == null)].map((f) => `<rect x="${x(Math.min(f.ab, bis))}" y="${O}" width="${Math.max(2, x(Math.min(f.zurueck, bis)) - x(Math.min(f.ab, bis)))}" height="${h - O - U}" fill="var(--linie)" fill-opacity=".75"/>`).join("");
   const gitter = (werte, yy) => werte.map((v) => `<line x1="${L}" x2="${B}" y1="${yy(v)}" y2="${yy(v)}" stroke="var(--linie)"/><text x="${L - 6}" y="${yy(v) + 4}" text-anchor="end">${v}</text>`).join("");
@@ -320,7 +352,7 @@ function autoBild(ziel) {
   const g = $("#akkuBild"), h2 = 140, yy = (v) => O + (h2 - O - U) * (1 - v / 100), linie = akku.map((v, i) => `${i ? "L" : "M"}${x(a + i).toFixed(1)},${yy(v).toFixed(1)}`).join("");
   g.innerHTML = fahrtBand(h2) + gitter([0, 50, 100], yy) + `<path d="${linie}V${yy(0)}H${x(a)}z" fill="var(--billig)" fill-opacity=".12"/><path d="${linie}" fill="none" stroke="var(--billig)" stroke-width="2" stroke-linejoin="round"/>${e.reserve ? `<line x1="${L}" x2="${B}" y1="${yy(e.reserve)}" y2="${yy(e.reserve)}" stroke="var(--leise)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${B - 2}" y="${yy(e.reserve) - 5}" text-anchor="end">Reserve ${nf(e.reserve, 0)} %</text>` : ""}${F.filter((f) => f.ziel != null && f.ab <= bis).map((f) => `<circle cx="${x(f.ab)}" cy="${yy(f.ziel)}" r="4.5" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>`).join("")}` + tagLinien(h2) + (ziel != null ? `<circle cx="${x(ziel + 0.5)}" cy="${yy(akku[ziel - a])}" r="5" fill="var(--billig)" stroke="var(--bg)" stroke-width="2"/>` : "");
   g.setAttribute("viewBox", `0 0 ${B} ${h2}`); g.style.height = h2 + "px"; g.setAttribute("aria-label", `Akkustand in Prozent: jetzt ${nf(Z.fahrt.soc, 0)}, ${F.map((f, j) => (f.ziel != null ? `${mitten(uhr1(f.ab))} Ladeziel ${nf(f.ziel, 0)}, erreicht ${nf(abschnitte[j].socBis, 0)}` : `vor der Fahrt ${mitten(uhr1(f.ab))} ${nf(abschnitte[j].socBis, 0)}, danach ${nf(abschnitte[j].socNach, 0)}`)).join(", ")}`);
-  $("#autoAblese").innerHTML = ziel != null ? `<b>${ct(p[ziel])}</b><span>${tagName(S[ziel].tag)}, ${hm(ziel)} Uhr, Akku ${nf(akku[ziel - a], 0)} %<br>${S[ziel].prognose ? `wahrscheinlich ${nf(lo[ziel], 0)} bis ${nf(hi[ziel], 0)} ct` : "fester Börsenpreis"}</span>` : `<span class="leise">Endpreis in ct/kWh. Fahr mit Finger oder Maus über die Grafik, um einzelne Werte zu sehen.</span>`;
+  $("#autoAblese").innerHTML = ziel != null ? `<b>${ct(p[ziel])}</b><span>${tagName(S[ziel].tag)}, ${hm(ziel)} Uhr, Akku ${nf(akku[ziel - a], 0)} %<br>${S[ziel].prognose ? `wahrscheinlich ${nf(lo[ziel], 0)} bis ${nf(hi[ziel], 0)} ct` : "fester Börsenpreis"}${AR.s?.rest[ziel] > 0.05 ? `, ${nf(X.sonnenanteil(AR.s.rest[ziel], ladeKW(e)) * 100, 0)} % eigene Sonne` : ""}</span>` : `<span class="leise">${AR.s ? "Preis beim Laden in ct/kWh, eigene Sonne eingerechnet." : "Endpreis in ct/kWh."} Fahr mit Finger oder Maus über die Grafik, um einzelne Werte zu sehen.</span>`;
   wischen(svg, L, (q) => autoBild(a + Math.floor(q * n)));
   svg.onkeydown = (ev) => { const d = { ArrowLeft: -4, ArrowRight: 4 }[ev.key]; if (d) { ev.preventDefault(); autoBild(Math.max(a, Math.min(bis - 1, (ziel ?? a) + d))); } };
 }
@@ -541,7 +573,7 @@ function eingabe(ev) {
   if (id === "auto") { const a = AUTOS.find((x) => x[0] === el.value); if (a) Object.assign(Z.werte, { akku: a[1], verbrauch: a[2], autoKW: a[3] }); setze("auto", el.value); ["akku", "verbrauch", "autoKW"].forEach(neuZeichnen); return fortschritt(); }
   const f = TEILE.flatMap((t) => t.felder).find((x) => x.id === id); if (!f) return;
   if (f.typ === "zahl") {
-    const v = zahlAus(el.value), g = GRENZE[id], schlecht = Number.isNaN(v) || (v !== undefined && g && (v < g[0] || v > g[1])), m = $(`#f-${id}-f`);
+    const g = GRENZE[id], v = zahlAus(g?.[0] >= 100 ? el.value.replace(/\.(?=\d{3}(\D|$))/g, "") : el.value), schlecht = Number.isNaN(v) || (v !== undefined && g && (v < g[0] || v > g[1])), m = $(`#f-${id}-f`);
     m.hidden = !schlecht; m.textContent = schlecht ? `Bitte eine Zahl zwischen ${roh(g?.[0] ?? 0)} und ${roh(g?.[1] ?? 1000)} eintragen.` : ""; if (schlecht) return; return setze(id, v);
   }
   if (id === "plz") el.value = el.value.replace(/\D/g, "");

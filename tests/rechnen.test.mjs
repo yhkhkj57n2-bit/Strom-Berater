@@ -145,7 +145,7 @@ test("Tageswahl: Archiv ergibt dieselben Werte wie die getrennte Rechnung", () =
 });
 test("Angaben einfügen: nur Bekanntes und Gültiges wird übernommen", () => {
   const w = { plz: "01234", netzbetreiber: "?", tarif: "dynamisch", netzAP: 7.5, netzHT: 999, modul: "3", fenster: [{ art: "HT", von: "17:00", bis: "22:00", x: 1 }], quartale: [1, 4], auto: "anderes", akku: 80, wallbox: 11, winter: false, hatWP: true, ladenWerktagVon: "18:00", ladenWerktagBis: "25:00", __proto__: { boese: 1 } };
-  assert.deepEqual(pruefeAngaben("Meine Angaben für den Strom-Berater:\n" + JSON.stringify(w, null, 1)), { plz: "01234", netzbetreiber: "?", tarif: "dynamisch", netzAP: 7.5, modul: "3", fenster: [{ art: "HT", von: "17:00", bis: "22:00" }], quartale: [1, 4], auto: "anderes", akku: 80, wallbox: 11, winter: false, ladenWerktagVon: "18:00" });
+  assert.deepEqual(pruefeAngaben("Meine Angaben für den Strom-Berater:\n" + JSON.stringify(w, null, 1)), { plz: "01234", netzbetreiber: "?", tarif: "dynamisch", netzAP: 7.5, modul: "3", fenster: [{ art: "HT", von: "17:00", bis: "22:00" }], quartale: [1, 4], auto: "anderes", akku: 80, wallbox: 11, winter: false, hatWP: true, ladenWerktagVon: "18:00" });
   for (const t of ["", "Hallo", "{}", "{kaputt", "[1,2]", '{"plz":12345,"tarif":"gratis","fenster":[{"art":"XX"}]}', "null"]) assert.equal(pruefeAngaben(t), null, t);
 });
 
