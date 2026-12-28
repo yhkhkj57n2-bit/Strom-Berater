@@ -22,6 +22,23 @@ test("Ertrag: Dachrichtung, Grenzen und Nacht", () => {
   for (let h = 0; h < 8760; h += 1) for (const d of Object.keys(X.DACH)) { const v = X.leistung(10, d, X.ORTE.nord, sek("2026-01-01T00:00Z") + h * 3600, 0.3, 5); assert.ok(v >= 0 && v <= 9.5); }
 });
 
+test("Dachrichtung und Neigung: Norden, flach und senkrecht", () => {
+  const p = (dach, n, s = "2026-06-21T11:00Z", g = 0.8) => X.leistung(10, dach, X.ORTE.sued, sek(s), g, 15, n), winter = ["2026-12-21T11:00Z", 0.28];
+  for (const d of Object.keys(X.DACH)) nah(p(d, 0), p("sued", 0), 1e-9, "flach ist die Richtung egal: " + d);
+  assert.ok(p("sued", 30) > p("nordwest", 30) && p("nordwest", 30) > p("nord", 30)); assert.ok(p("nord", 30) > p("nord", 60)); assert.ok(p("nord", 35, ...winter) < 0.35 * p("sued", 35, ...winter), "Norddach im Winter ohne direkte Sonne"); assert.ok(p("nord", 35, ...winter) > 0);
+  assert.ok(p("sued", 90, ...winter) > p("sued", 0, ...winter), "steil hilft im Winter"); assert.ok(p("sued", 90) < p("sued", 0), "aber nicht im Sommer");
+  nah(p("suednord", 35), (p("sued", 35) + p("nord", 35)) / 2, 1e-9); assert.equal(p("sued", undefined), p("sued", 35));
+  for (let h = 0; h < 8760; h += 3) for (const n of [0, 20, 90]) for (const d of ["nord", "nordost", "suednord"]) { const v = X.leistung(10, d, X.ORTE.nord, sek("2026-01-01T00:00Z") + h * 3600, 0.3, 5, n); assert.ok(v >= 0 && v <= 9.5); }
+});
+
+test("Einspeisegrenze: Strom darüber kostet im Auto nichts", () => {
+  const D = { start: sek("2026-06-20T22:00Z"), schritt: 900, boerse: Array(96).fill(1), strahlung: { sued: Array.from({ length: 24 }, (_, i) => (i > 5 && i < 21 ? 0.85 * Math.sin(((i - 5.5) / 15) * Math.PI) : 0)) }, temp: { sued: Array(24).fill(18) } }, e = { hatPV: "ja", pvKWp: 10, pvDach: "sued", pvNeigung: 35, haushalt: 3500, hatWP: false };
+  const ohne = X.eigeneSonne(e, D, "sued"), mit = X.eigeneSonne({ ...e, pvGrenze: 60 }, D, "sued"), halb = X.eigeneSonne({ ...e, pvGrenze: 50 }, D, "sued"), null0 = X.eigeneSonne({ ...e, pvGrenze: 0 }, D, "sued");
+  assert.ok(ohne.frei.every((x) => x === 0)); assert.deepEqual(mit.rest, ohne.rest); mit.rest.forEach((r, i) => nah(mit.frei[i], Math.max(0, r - 6), 1e-9)); assert.ok(mit.frei[52] > 0.5 && mit.frei[4] === 0); nah(halb.frei[52], mit.frei[52] + 1, 1e-9); assert.deepEqual(null0.frei, null0.rest);
+  // 7 kW übrig, höchstens 6 kW dürfen ins Netz, das Auto lädt mit 11 kW: 1 kW gratis, 6 kW zu 8 ct, 4 kW zu 25 ct
+  nah(X.mischpreis([25], [7], 11, 8, [1])[0], (6 * 8 + 4 * 25) / 11, 1e-9); nah(X.mischpreis([25], [7], 3.7, 8, [1])[0], (2.7 * 8) / 3.7, 1e-9); assert.equal(X.mischpreis([25], [7], 3.7, 8, [5])[0], 0); assert.deepEqual(X.mischpreis([25], [7], 11, 8, [0]), X.mischpreis([25], [7], 11, 8));
+});
+
 test("Haushalt und Wärmepumpe ergeben übers Jahr den eingetragenen Verbrauch", () => {
   let haus = 0; for (let h = 0; h < 8760; h++) haus += X.haushalt(3500, ortszeit(sek("2026-12-31T23:00Z") + h * 3600)); nah(haus, 3500, 40);
   assert.ok(X.haushalt(3500, ortszeit(sek("2027-01-13T18:00Z"))) > 2 * X.haushalt(3500, ortszeit(sek("2027-01-13T02:00Z"))), "abends mehr als nachts");

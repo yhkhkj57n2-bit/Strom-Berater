@@ -4,9 +4,9 @@
 import { ortszeit } from "./rechnen.js";
 
 export const ORTE = { nord: [54.3, 9.1], nordwest: [53, 8], ost: [52.4, 12.5], mitte: [51, 9.5], west: [51.2, 6.8], sued: [48.4, 11] };
-// Dachausrichtung als Abweichung von Süden in Grad, nach Westen positiv. Dachneigung immer 35°, sie ändert den Ertrag wenig.
-export const DACH = { sued: [0], suedost: [-45], suedwest: [45], ost: [-90], west: [90], ostwest: [-90, 90] };
-const NEIGUNG = 35, RAD = Math.PI / 180;
+// Dachausrichtung als Abweichung von Süden in Grad, nach Westen positiv. Bei zwei Seiten liegt auf jeder die Hälfte der Module.
+export const DACH = { sued: [0], suedost: [-45], suedwest: [45], ost: [-90], west: [90], nordost: [-135], nordwest: [135], nord: [180], ostwest: [-90, 90], suednord: [0, 180] };
+const RAD = Math.PI / 180;
 
 /* Sonnenstand zur Mitte der Stunde: cz = Kosinus des Winkels zum Zenit, dazu Vektor nach Westen und Süden */
 export function sonnenstand(sek, [breite, laenge]) {
@@ -19,9 +19,9 @@ export function sonnenstand(sek, [breite, laenge]) {
 /* Leistung einer Anlage in kW aus der Einstrahlung auf den Boden (kWh/m² in einer Stunde). Die Strahlung wird in direktes und
    gestreutes Licht geteilt (Erbs 1982) und auf das geneigte Dach umgerechnet. 14 % Verlust für Wechselrichter, Leitung und Schmutz,
    warme Module leisten 0,35 % weniger je Grad. */
-export function leistung(kwp, dach, ort, sek, strahlung, temp) {
+export function leistung(kwp, dach, ort, sek, strahlung, temp, neigung = 35) {
   if (!(strahlung > 0)) return 0;
-  const s = sonnenstand(sek + 1800, ort), cz = Math.max(s.cz, 0.05), klar = 1.361 * s.abstand * cz, kt = Math.min(1, strahlung / klar), b = NEIGUNG * RAD;
+  const s = sonnenstand(sek + 1800, ort), cz = Math.max(s.cz, 0.05), klar = 1.361 * s.abstand * cz, kt = Math.min(1, strahlung / klar), b = neigung * RAD;
   const streu = strahlung * (kt <= 0.22 ? 1 - 0.09 * kt : kt <= 0.8 ? 0.9511 - 0.1604 * kt + 4.388 * kt ** 2 - 16.638 * kt ** 3 + 12.336 * kt ** 4 : 0.165);
   const flaechen = DACH[dach] ?? DACH.sued; let p = 0;
   for (const a of flaechen) {
@@ -60,18 +60,20 @@ export const waermepumpe = (jahr, region, temp24) => jahr * (0.18 / 8760 + (0.82
 const tagesmittel = (t, i) => { const a = Math.max(0, i - 11), b = Math.min(t.length, i + 13); let s = 0; for (let j = a; j < b; j++) s += t[j]; return s / (b - a); };
 
 /* Alles zusammen für jede Viertelstunde der Vorschau, in kW. null = keine Anlage oder keine Sonnendaten.
-   rest = Sonnenstrom, der nach Haushalt und Wärmepumpe übrig ist */
+   rest = Sonnenstrom, der nach Haushalt und Wärmepumpe übrig ist
+   frei = der Teil davon über der Einspeisegrenze. Sie gilt am Netzanschluss, also nach dem Verbrauch im Haus. Ohne Auto würde er abgeregelt. */
 export function eigeneSonne(e, daten, region, slots) {
   const st = daten.strahlung?.[region], t = daten.temp[region]; if (e.hatPV !== "ja" || !(e.pvKWp > 0) || !st) return null;
   const jeStunde = st.map((x, i) => {
-    const sek = daten.start + i * 3600, z = slots?.[i * 4] ?? ortszeit(sek), ertrag = leistung(e.pvKWp, e.pvDach, ORTE[region], sek, x, t[i]);
+    const sek = daten.start + i * 3600, z = slots?.[i * 4] ?? ortszeit(sek), ertrag = leistung(e.pvKWp, e.pvDach, ORTE[region], sek, x, t[i], e.pvNeigung);
     const haus = haushalt(e.haushalt, z), wp = e.hatWP === true && !e.wpZaehler ? waermepumpe(e.wpVerbrauch, region, tagesmittel(t, i)) : 0;
-    return { ertrag, haus, wp, rest: Math.max(0, ertrag - haus - wp) };
+    const rest = Math.max(0, ertrag - haus - wp); return { ertrag, haus, wp, rest, frei: Math.max(0, rest - (e.pvKWp * (e.pvGrenze ?? 100)) / 100) };
   });
   const reihe = (k) => jeStunde.flatMap((x) => [x[k], x[k], x[k], x[k]]);
-  return { ertrag: reihe("ertrag"), haus: reihe("haus"), wp: reihe("wp"), rest: reihe("rest") };
+  return { ertrag: reihe("ertrag"), haus: reihe("haus"), wp: reihe("wp"), rest: reihe("rest"), frei: reihe("frei") };
 }
 
-/* Preis je kWh beim Laden mit kw: Der eigene Strom kostet die entgangene Einspeisevergütung, der Rest kommt aus dem Netz. */
+/* Preis je kWh beim Laden mit kw: Strom über der Einspeisegrenze kostet nichts, weil er sonst verloren ginge. Der übrige eigene Strom
+   kostet die entgangene Einspeisevergütung, der Rest kommt aus dem Netz. */
 export const sonnenanteil = (rest, kw) => Math.min(1, rest / kw);
-export const mischpreis = (netz, rest, kw, verguetung) => netz.map((p, i) => { const s = sonnenanteil(rest[i], kw); return s * verguetung + (1 - s) * p; });
+export const mischpreis = (netz, rest, kw, verguetung, frei = []) => netz.map((p, i) => { const s = sonnenanteil(rest[i], kw), f = sonnenanteil(frei[i] ?? 0, kw); return (s - f) * verguetung + (1 - s) * p; });

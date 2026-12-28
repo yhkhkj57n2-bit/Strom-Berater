@@ -8,6 +8,7 @@
 /* Günstige Preise: Grün ist voreingestellt, Blau wählbar unter „Angaben“ und auch mit Rot-Grün-Schwäche gut von Rot zu unterscheiden */
 :root,[data-farbe=gruen]{--g3:#006e30;--g2:#45b164;--g1:#afe4b9;--s2:#2a9a4b;--billig:#2a9a4b}
 [data-farbe=blau]{--g3:#1757ac;--g2:#519ced;--g1:#b6d5f8;--s2:#257de0;--billig:#257de0}
+.legende i.streifen{background:repeating-linear-gradient(45deg,var(--bg) 0 2px,var(--sonne) 2px 5px)}
 .probe{display:inline-flex;margin-right:9px;border-radius:4px;overflow:hidden;border:1.5px solid #fff}#farbe{margin-top:30px}#farbe legend{font-size:20px}.probe i{width:11px;height:18px}.probe i:nth-child(1){background:var(--g3)}.probe i:nth-child(2){background:var(--g2)}.probe i:nth-child(3){background:var(--g1)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}

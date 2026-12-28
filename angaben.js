@@ -56,7 +56,9 @@ export const TEILE = [
   { id: "pv", titel: "Photovoltaik und Speicher", text: "Damit rechnet die App deinen eigenen Strom beim Laden des Autos ein. Es geht um Haushalt, Wärmepumpe und Wallbox an einem gemeinsamen Zähler.", felder: [
     { id: "hatPV", typ: "wahl", name: "Hast du eine Photovoltaikanlage?", wichtig: true, opt: [["ja", "Ja"], ["geplant", "Geplant"], ["nein", "Nein"]], hilfe: "Eingerechnet wird sie erst bei „Ja“." },
     { id: "pvKWp", typ: "zahl", name: "Größe der Anlage", einheit: "kWp", ohne: true, wichtig: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV) },
-    { id: "pvDach", typ: "wahl", name: "Wohin zeigt das Dach?", wichtig: true, opt: [["sued", "Süden"], ["suedost", "Südosten"], ["suedwest", "Südwesten"], ["ost", "Osten"], ["west", "Westen"], ["ostwest", "Osten und Westen"]], wenn: mitPV },
+    { id: "pvDach", typ: "wahl", name: "Wohin zeigt das Dach?", wichtig: true, opt: [["sued", "Süden"], ["suedost", "Südosten"], ["suedwest", "Südwesten"], ["ost", "Osten"], ["west", "Westen"], ["nordost", "Nordosten"], ["nordwest", "Nordwesten"], ["nord", "Norden"], ["ostwest", "Osten und Westen"], ["suednord", "Süden und Norden"]], wenn: mitPV, hilfe: "Bei zwei Seiten rechnet die App mit je der Hälfte der Module." },
+    { id: "pvNeigung", typ: "zahl", name: "Neigung der Module", einheit: "Grad", wichtig: true, wenn: mitPV, hilfe: "Flach liegend 0, übliches Satteldach 30 bis 45, senkrecht an der Wand 90." },
+    { id: "pvGrenze", typ: "zahl", name: "Begrenzung der Einspeisung", einheit: "% der kWp", ohne: true, muster: "keine", wenn: mitPV, hilfe: "Wie viel Prozent der Anlagenleistung höchstens ins Netz dürfen, bei vielen Anlagen seit Februar 2025 sind es 60. Ohne Begrenzung leer lassen. Strom darüber ginge sonst verloren, deshalb kostet er im Auto nichts." },
     { id: "einspeisung", typ: "zahl", name: "Einspeisevergütung", einheit: "ct/kWh", wenn: mitPV, hilfe: "So viel bekommst du für jede Kilowattstunde, die du ins Netz gibst. Diesen Betrag rechnet die App für eigenen Strom im Auto." },
     { id: "haushalt", typ: "zahl", name: "Stromverbrauch im Haushalt pro Jahr", einheit: "kWh", wichtig: true, wenn: mitPV, hilfe: "Ohne Auto und Wärmepumpe. Grob reicht: zwei Personen etwa 3.000, vier Personen etwa 4.000 kWh." },
     { id: "hatWP", typ: "wahl", name: "Hast du eine Wärmepumpe?", wichtig: true, opt: JA, wenn: mitPV },
@@ -66,7 +68,7 @@ export const TEILE = [
   ] },
 ];
 
-export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], speicher: [0, 200], einspeisung: [0, 60], haushalt: [300, 30000], wpVerbrauch: [300, 40000] };
+export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], pvNeigung: [0, 90], pvGrenze: [0, 100], speicher: [0, 200], einspeisung: [0, 60], haushalt: [300, 30000], wpVerbrauch: [300, 40000] };
 
 // Früher war der Netzbetreiber ein freies Textfeld. Hier wird daraus ein Eintrag der Liste, wenn der Name passt.
 const glatt = (s) => s.toLowerCase().replace(/ß/g, "ss").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/\b(gmbh|ag|co|kg|mbh)\b/g, "").replace(/[^a-z0-9]/g, "");
