@@ -4,6 +4,14 @@ import { NETZBETREIBER } from "./netzbetreiber.js";
 import { BEISPIEL, inListe } from "./rechnen.js";
 
 const WN = ["?", "Weiß ich nicht"], JA = [[true, "Ja"], [false, "Nein"]];
+// Erklärung zur gewählten Antwort bei "Was trifft auf deine Anlage zu?"
+const GATEWAY = "Ein Smart Meter hat neben dem digitalen Zähler ein Gateway, das Daten verschickt. Ein digitaler Zähler allein zählt nicht.";
+const REGELTEXT = {
+  keiner: `Es gilt nur die Grenze beim Einspeisen. Strom darüber ginge verloren und kostet im Auto nichts. ${GATEWAY}`,
+  ohne: "Beide Regeln gelten. Eigener Strom kostet im Auto nichts, wenn er über der Grenze liegt oder der Börsenpreis negativ ist.",
+  mit: "Bei negativem Börsenpreis bekommst du keine Vergütung. Eigener Strom kostet im Auto dann nichts.",
+  alt: "Für kleine Anlagen aus dieser Zeit rechnet die App ohne die beiden neuen Regeln. Hast du trotzdem eine Grenze, trag sie hier ein.",
+};
 const mitPV = (e, w) => w.hatPV === "ja", mitWP = (e, w) => w.hatPV === "ja" && w.hatWP === true;
 
 // Ungefähre Werte: nutzbarer Akku (kWh), Alltagsverbrauch (kWh/100 km), Ladeleistung an der Wallbox (kW)
@@ -58,8 +66,10 @@ export const TEILE = [
     { id: "pvKWp", typ: "zahl", name: "Größe der Anlage", einheit: "kWp", ohne: true, wichtig: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV) },
     { id: "pvDach", typ: "wahl", name: "Wohin zeigt das Dach?", wichtig: true, opt: [["sued", "Süden"], ["suedost", "Südosten"], ["suedwest", "Südwesten"], ["ost", "Osten"], ["west", "Westen"], ["nordost", "Nordosten"], ["nordwest", "Nordwesten"], ["nord", "Norden"], ["ostwest", "Osten und Westen"], ["suednord", "Süden und Norden"]], wenn: mitPV, hilfe: "Bei zwei Seiten rechnet die App mit je der Hälfte der Module." },
     { id: "pvNeigung", typ: "zahl", name: "Neigung der Module", einheit: "Grad", wichtig: true, wenn: mitPV, hilfe: "Flach liegend 0, übliches Satteldach 30 bis 45, senkrecht an der Wand 90." },
-    { id: "pvGrenze", typ: "zahl", name: "Begrenzung der Einspeisung", einheit: "% der kWp", ohne: true, muster: "keine", wenn: mitPV, hilfe: "Wie viel Prozent der Anlagenleistung höchstens ins Netz dürfen, bei vielen Anlagen seit Februar 2025 sind es 60. Ohne Begrenzung leer lassen. Strom darüber ginge sonst verloren, deshalb kostet er im Auto nichts." },
     { id: "einspeisung", typ: "zahl", name: "Einspeisevergütung", einheit: "ct/kWh", wenn: mitPV, hilfe: "So viel bekommst du für jede Kilowattstunde, die du ins Netz gibst. Diesen Betrag rechnet die App für eigenen Strom im Auto." },
+    { id: "pvRegel", typ: "wahl", name: "Was trifft auf deine Anlage zu?", wichtig: true, opt: [["keiner", "Kein Smart Meter"], ["ohne", "Smart Meter, Grenze gilt noch"], ["mit", "Smart Meter, Grenze aufgehoben"], ["alt", "Läuft seit vor dem 25. Februar 2025"]], wenn: mitPV, hilfe: (w) => REGELTEXT[w.pvRegel] ?? `Gemeint ist die Grenze von 60 % beim Einspeisen. Davon hängt ab, wann eigener Strom im Auto nichts kostet. ${GATEWAY}` },
+    { id: "smartJahr", typ: "zahl", name: "Einbaujahr des Smart Meters", einheit: "", wichtig: true, wenn: (e, w) => mitPV(e, w) && ["ohne", "mit"].includes(w.pvRegel), hilfe: "Die Regel für negative Preise beginnt am 1. Januar danach." },
+    { id: "pvGrenze", typ: "zahl", name: "Grenze beim Einspeisen", einheit: "% der kWp", ohne: true, muster: (w) => (w.pvRegel === "alt" ? "keine" : "Üblich: 60"), wenn: (e, w) => mitPV(e, w) && w.pvRegel !== "mit", hilfe: "So viel Prozent der Anlagenleistung dürfen höchstens ins Netz. Für neue Anlagen ab 2027 sind 50 vorgesehen." },
     { id: "haushalt", typ: "zahl", name: "Stromverbrauch im Haushalt pro Jahr", einheit: "kWh", wichtig: true, wenn: mitPV, hilfe: "Ohne Auto und Wärmepumpe. Grob reicht: zwei Personen etwa 3.000, vier Personen etwa 4.000 kWh." },
     { id: "hatWP", typ: "wahl", name: "Hast du eine Wärmepumpe?", wichtig: true, opt: JA, wenn: mitPV },
     { id: "wpVerbrauch", typ: "zahl", name: "Stromverbrauch der Wärmepumpe pro Jahr", einheit: "kWh", wichtig: true, wenn: mitWP, hilfe: "Steht oft in der App oder am Gerät. Grob reicht." },
@@ -68,7 +78,7 @@ export const TEILE = [
   ] },
 ];
 
-export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], pvNeigung: [0, 90], pvGrenze: [0, 100], speicher: [0, 200], einspeisung: [0, 60], haushalt: [300, 30000], wpVerbrauch: [300, 40000] };
+export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], pvNeigung: [0, 90], pvGrenze: [0, 100], smartJahr: [2017, 2100], speicher: [0, 200], einspeisung: [0, 60], haushalt: [300, 30000], wpVerbrauch: [300, 40000] };
 
 // Früher war der Netzbetreiber ein freies Textfeld. Hier wird daraus ein Eintrag der Liste, wenn der Name passt.
 const glatt = (s) => s.toLowerCase().replace(/ß/g, "ss").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/\b(gmbh|ag|co|kg|mbh)\b/g, "").replace(/[^a-z0-9]/g, "");

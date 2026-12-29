@@ -59,6 +59,15 @@ export const HEIZJAHR = { nord: 57400, nordwest: 52100, ost: 56500, mitte: 67800
 export const waermepumpe = (jahr, region, temp24) => jahr * (0.18 / 8760 + (0.82 * heizbedarf(temp24)) / HEIZJAHR[region]);
 const tagesmittel = (t, i) => { const a = Math.max(0, i - 11), b = Math.min(t.length, i + 13); let s = 0; for (let j = a; j < b; j++) s += t[j]; return s / (b - a); };
 
+/* Zwei Regeln für Anlagen unter 100 kW, die seit dem 25.2.2025 laufen. Sie können gleichzeitig gelten:
+   1. Höchstens 60 % der Leistung dürfen ins Netz, bis Smart Meter und Steuerung eingebaut und vom Netzbetreiber getestet sind (§ 9 Abs. 2 EEG).
+   2. Bei negativem Börsenpreis gibt es keine Vergütung, sobald das Jahr vorbei ist, in dem der Smart Meter eingebaut wurde (§ 51 EEG).
+   pvRegel: keiner = kein Smart Meter (nur 1), ohne = Smart Meter, Grenze gilt noch (beide), mit = Grenze aufgehoben (nur 2), alt = ältere Anlage (keine). */
+export const grenze = (e) => (e.pvRegel === "mit" ? 100 : e.pvGrenze ?? (e.pvRegel === "alt" ? 100 : 60));
+export const ohneVerguetung = (e, jahr, boerse) => (e.pvRegel === "ohne" || e.pvRegel === "mit") && jahr > e.smartJahr && boerse < 0;
+// Eigener Strom in kW, der im Auto nichts kostet: bei negativem Börsenpreis alles, sonst nur der Teil über der Grenze
+export const umsonst = (e, s, slots, boerse) => s.rest.map((r, i) => (ohneVerguetung(e, slots[i].jahr, boerse[i]) ? r : s.frei[i]));
+
 /* Alles zusammen für jede Viertelstunde der Vorschau, in kW. null = keine Anlage oder keine Sonnendaten.
    rest = Sonnenstrom, der nach Haushalt und Wärmepumpe übrig ist
    frei = der Teil davon über der Einspeisegrenze. Sie gilt am Netzanschluss, also nach dem Verbrauch im Haus. Ohne Auto würde er abgeregelt. */
@@ -67,13 +76,13 @@ export function eigeneSonne(e, daten, region, slots) {
   const jeStunde = st.map((x, i) => {
     const sek = daten.start + i * 3600, z = slots?.[i * 4] ?? ortszeit(sek), ertrag = leistung(e.pvKWp, e.pvDach, ORTE[region], sek, x, t[i], e.pvNeigung);
     const haus = haushalt(e.haushalt, z), wp = e.hatWP === true && !e.wpZaehler ? waermepumpe(e.wpVerbrauch, region, tagesmittel(t, i)) : 0;
-    const rest = Math.max(0, ertrag - haus - wp); return { ertrag, haus, wp, rest, frei: Math.max(0, rest - (e.pvKWp * (e.pvGrenze ?? 100)) / 100) };
+    const rest = Math.max(0, ertrag - haus - wp); return { ertrag, haus, wp, rest, frei: Math.max(0, rest - (e.pvKWp * grenze(e)) / 100) };
   });
   const reihe = (k) => jeStunde.flatMap((x) => [x[k], x[k], x[k], x[k]]);
   return { ertrag: reihe("ertrag"), haus: reihe("haus"), wp: reihe("wp"), rest: reihe("rest"), frei: reihe("frei") };
 }
 
-/* Preis je kWh beim Laden mit kw: Strom über der Einspeisegrenze kostet nichts, weil er sonst verloren ginge. Der übrige eigene Strom
-   kostet die entgangene Einspeisevergütung, der Rest kommt aus dem Netz. */
+/* Preis je kWh beim Laden mit kw: Was umsonst() liefert, kostet nichts. Der übrige eigene Strom kostet die entgangene Einspeisevergütung,
+   der Rest kommt aus dem Netz. */
 export const sonnenanteil = (rest, kw) => Math.min(1, rest / kw);
-export const mischpreis = (netz, rest, kw, verguetung, frei = []) => netz.map((p, i) => { const s = sonnenanteil(rest[i], kw), f = sonnenanteil(frei[i] ?? 0, kw); return (s - f) * verguetung + (1 - s) * p; });
+export const mischpreis = (netz, rest, kw, verguetung, gratis = []) => netz.map((p, i) => { const s = sonnenanteil(rest[i], kw), f = sonnenanteil(gratis[i] ?? 0, kw); return (s - f) * verguetung + (1 - s) * p; });

@@ -33,10 +33,21 @@ test("Dachrichtung und Neigung: Norden, flach und senkrecht", () => {
 
 test("Einspeisegrenze: Strom darüber kostet im Auto nichts", () => {
   const D = { start: sek("2026-06-20T22:00Z"), schritt: 900, boerse: Array(96).fill(1), strahlung: { sued: Array.from({ length: 24 }, (_, i) => (i > 5 && i < 21 ? 0.85 * Math.sin(((i - 5.5) / 15) * Math.PI) : 0)) }, temp: { sued: Array(24).fill(18) } }, e = { hatPV: "ja", pvKWp: 10, pvDach: "sued", pvNeigung: 35, haushalt: 3500, hatWP: false };
-  const ohne = X.eigeneSonne(e, D, "sued"), mit = X.eigeneSonne({ ...e, pvGrenze: 60 }, D, "sued"), halb = X.eigeneSonne({ ...e, pvGrenze: 50 }, D, "sued"), null0 = X.eigeneSonne({ ...e, pvGrenze: 0 }, D, "sued");
+  const ohne = X.eigeneSonne({ ...e, pvRegel: "alt" }, D, "sued"), mit = X.eigeneSonne({ ...e, pvRegel: "keiner" }, D, "sued"), halb = X.eigeneSonne({ ...e, pvGrenze: 50 }, D, "sued"), null0 = X.eigeneSonne({ ...e, pvGrenze: 0 }, D, "sued");
   assert.ok(ohne.frei.every((x) => x === 0)); assert.deepEqual(mit.rest, ohne.rest); mit.rest.forEach((r, i) => nah(mit.frei[i], Math.max(0, r - 6), 1e-9)); assert.ok(mit.frei[52] > 0.5 && mit.frei[4] === 0); nah(halb.frei[52], mit.frei[52] + 1, 1e-9); assert.deepEqual(null0.frei, null0.rest);
   // 7 kW übrig, höchstens 6 kW dürfen ins Netz, das Auto lädt mit 11 kW: 1 kW gratis, 6 kW zu 8 ct, 4 kW zu 25 ct
   nah(X.mischpreis([25], [7], 11, 8, [1])[0], (6 * 8 + 4 * 25) / 11, 1e-9); nah(X.mischpreis([25], [7], 3.7, 8, [1])[0], (2.7 * 8) / 3.7, 1e-9); assert.equal(X.mischpreis([25], [7], 3.7, 8, [5])[0], 0); assert.deepEqual(X.mischpreis([25], [7], 11, 8, [0]), X.mischpreis([25], [7], 11, 8));
+});
+
+test("Einspeiseregeln: Grenze, negative Preise oder beides, je nach Zähler und Einbaujahr", () => {
+  assert.deepEqual(["keiner", "ohne", "mit", "alt", undefined].map((pvRegel) => X.grenze({ pvRegel })), [60, 60, 100, 100, 60]); assert.deepEqual(["keiner", "ohne", "mit", "alt"].map((pvRegel) => X.grenze({ pvRegel, pvGrenze: 50 })), [50, 50, 100, 50]);
+  const f = (pvRegel, smartJahr, jahr, b) => X.ohneVerguetung({ pvRegel, smartJahr }, jahr, b);
+  assert.equal(f("ohne", 2026, 2026, -1), false, "im Einbaujahr gibt es noch Geld"); assert.equal(f("ohne", 2026, 2027, -1), true); assert.equal(f("mit", 2026, 2027, -0.01), true); assert.equal(f("mit", 2026, 2027, 0), false, "genau null ist nicht negativ"); assert.equal(f("mit", 2027, 2027, -1), false);
+  assert.equal(f("keiner", 2020, 2027, -5), false); assert.equal(f("alt", 2020, 2027, -5), false);
+  const s = { rest: [5, 7, 7, 7], frei: [0, 1, 1, 1] }, slots = [2026, 2026, 2027, 2027].map((jahr) => ({ jahr })), b = [-3, -3, -3, 4];
+  assert.deepEqual(X.umsonst({ pvRegel: "ohne", smartJahr: 2026 }, s, slots, b), [0, 1, 7, 1]); assert.deepEqual(X.umsonst({ pvRegel: "keiner", smartJahr: 2026 }, s, slots, b), [0, 1, 1, 1]);
+  // negativer Börsenpreis, 7 kW übrig, Laden mit 11 kW, Netzstrom 18 ct: eigene Sonne 0 ct, der Rest aus dem Netz
+  nah(X.mischpreis([18], [7], 11, 8, [7])[0], (4 * 18) / 11, 1e-9);
 });
 
 test("Haushalt und Wärmepumpe ergeben übers Jahr den eingetragenen Verbrauch", () => {
