@@ -19,7 +19,7 @@ export const BEISPIEL = {
   quartale: [1, 2, 3, 4], zaehlerAuto: false,
   akku: 60, verbrauch: 18, autoKW: 11, wallbox: 11, verlust: 10, reserve: 10, winter: true,
   ladenWerktagVon: "", ladenWerktagBis: "",
-  pvDach: "sued", pvNeigung: 35, einspeisung: 8, pvRegel: "keiner", smartJahr: 2026, haushalt: 3500, wpVerbrauch: 4000, wpZaehler: false,
+  pvDach: "sued", pvNeigung: 35, einspeisung: 8, pvRegel: "keiner", smartJahr: 2026, speicherKW: 5, speicherZuerst: "speicher", haushalt: 3500, wpVerbrauch: 4000, wpZaehler: false,
 };
 
 export const minuten = (s) => { const [h, m] = String(s).split(":").map(Number); return h * 60 + (m || 0); };

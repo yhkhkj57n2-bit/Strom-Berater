@@ -12,7 +12,7 @@ const REGELTEXT = {
   mit: "Bei negativem Börsenpreis bekommst du keine Vergütung. Eigener Strom kostet im Auto dann nichts.",
   alt: "Für kleine Anlagen aus dieser Zeit rechnet die App ohne die beiden neuen Regeln. Hast du trotzdem eine Grenze, trag sie hier ein.",
 };
-const mitPV = (e, w) => w.hatPV === "ja", mitWP = (e, w) => w.hatPV === "ja" && w.hatWP === true;
+const mitPV = (e, w) => w.hatPV === "ja", mitWP = (e, w) => w.hatPV === "ja" && w.hatWP === true, mitSpeicher = (e, w) => w.hatPV === "ja" && w.speicher > 0;
 
 // Ungefähre Werte: nutzbarer Akku (kWh), Alltagsverbrauch (kWh/100 km), Ladeleistung an der Wallbox (kW)
 export const AUTOS = [
@@ -74,11 +74,13 @@ export const TEILE = [
     { id: "hatWP", typ: "wahl", name: "Hast du eine Wärmepumpe?", wichtig: true, opt: JA, wenn: mitPV },
     { id: "wpVerbrauch", typ: "zahl", name: "Stromverbrauch der Wärmepumpe pro Jahr", einheit: "kWh", wichtig: true, wenn: mitWP, hilfe: "Steht oft in der App oder am Gerät. Grob reicht." },
     { id: "wpZaehler", typ: "wahl", name: "Hat die Wärmepumpe einen eigenen Zähler?", opt: JA, wenn: mitWP, hilfe: "Dann bekommt sie meist keinen Strom vom Dach und zählt hier nicht mit." },
-    { id: "speicher", typ: "zahl", name: "Batteriespeicher", einheit: "kWh", ohne: true, wenn: (e, w) => ["ja", "geplant"].includes(w.hatPV), hilfe: "Wird noch nicht mitgerechnet." },
+    { id: "speicher", typ: "zahl", name: "Nutzbare Größe des Batteriespeichers", einheit: "kWh", ohne: true, muster: "kein Speicher", wenn: mitPV, hilfe: "Die App rechnet mit Laden aus eigener Sonne und Entladen für Haushalt und Wärmepumpe. Steuern kann sie den Speicher nicht." },
+    { id: "speicherKW", typ: "zahl", name: "Leistung des Speichers", einheit: "kW", wichtig: true, wenn: mitSpeicher, hilfe: "So schnell lädt und entlädt er höchstens. Steht im Datenblatt." },
+    { id: "speicherZuerst", typ: "wahl", name: "Wer bekommt übrige Sonne zuerst?", wichtig: true, opt: [["speicher", "Speicher"], ["auto", "Auto"]], wenn: mitSpeicher, hilfe: "Das ist in Speicher oder Wallbox eingestellt. Ohne Antwort rechnet die App mit dem Speicher." },
   ] },
 ];
 
-export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], pvNeigung: [0, 90], pvGrenze: [0, 100], smartJahr: [2017, 2100], speicher: [0, 200], einspeisung: [0, 60], haushalt: [300, 30000], wpVerbrauch: [300, 40000] };
+export const GRENZE = { akku: [5, 200], verbrauch: [5, 60], autoKW: [1, 50], reserve: [0, 90], verlust: [0, 50], netzAP: [0, 40], netzHT: [0, 60], netzNT: [0, 40], aufschlag: [0, 30], festpreis: [5, 100], pvKWp: [0, 200], pvNeigung: [0, 90], pvGrenze: [0, 100], smartJahr: [2017, 2100], speicher: [0, 200], speicherKW: [0.5, 50], einspeisung: [0, 60], haushalt: [300, 30000], wpVerbrauch: [300, 40000] };
 
 // Früher war der Netzbetreiber ein freies Textfeld. Hier wird daraus ein Eintrag der Liste, wenn der Name passt.
 const glatt = (s) => s.toLowerCase().replace(/ß/g, "ss").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/\b(gmbh|ag|co|kg|mbh)\b/g, "").replace(/[^a-z0-9]/g, "");

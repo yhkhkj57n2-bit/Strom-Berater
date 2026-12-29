@@ -44,10 +44,38 @@ test("Einspeiseregeln: Grenze, negative Preise oder beides, je nach Zähler und 
   const f = (pvRegel, smartJahr, jahr, b) => X.ohneVerguetung({ pvRegel, smartJahr }, jahr, b);
   assert.equal(f("ohne", 2026, 2026, -1), false, "im Einbaujahr gibt es noch Geld"); assert.equal(f("ohne", 2026, 2027, -1), true); assert.equal(f("mit", 2026, 2027, -0.01), true); assert.equal(f("mit", 2026, 2027, 0), false, "genau null ist nicht negativ"); assert.equal(f("mit", 2027, 2027, -1), false);
   assert.equal(f("keiner", 2020, 2027, -5), false); assert.equal(f("alt", 2020, 2027, -5), false);
-  const s = { rest: [5, 7, 7, 7], frei: [0, 1, 1, 1] }, slots = [2026, 2026, 2027, 2027].map((jahr) => ({ jahr })), b = [-3, -3, -3, 4];
+  const s = { rest: [5, 7, 7, 7], netz: [5, 7, 7, 7], frei: [0, 1, 1, 1] }, slots = [2026, 2026, 2027, 2027].map((jahr) => ({ jahr })), b = [-3, -3, -3, 4];
   assert.deepEqual(X.umsonst({ pvRegel: "ohne", smartJahr: 2026 }, s, slots, b), [0, 1, 7, 1]); assert.deepEqual(X.umsonst({ pvRegel: "keiner", smartJahr: 2026 }, s, slots, b), [0, 1, 1, 1]);
   // negativer Börsenpreis, 7 kW übrig, Laden mit 11 kW, Netzstrom 18 ct: eigene Sonne 0 ct, der Rest aus dem Netz
   nah(X.mischpreis([18], [7], 11, 8, [7])[0], (4 * 18) / 11, 1e-9);
+});
+
+// Zwei gleiche Tage im Juni oder Januar, Strom abends teurer
+const speicherTage = (monat, hoehe) => {
+  const tage = 3, n = tage * 24, start = sek(monat === 6 ? "2026-06-09T22:00Z" : "2026-01-12T23:00Z"), D = { start, schritt: 900, boerse: Array(n * 4).fill(5), strahlung: { sued: Array.from({ length: n }, (_, i) => { const h = i % 24, a = monat === 6 ? 6 : 9, b = monat === 6 ? 21 : 16; return h > a && h < b ? hoehe * Math.sin(((h - a) / (b - a)) * Math.PI) : 0; }) }, temp: { sued: Array(n).fill(monat === 6 ? 20 : 2) } };
+  return { D, preis: Array.from({ length: n * 4 }, (_, i) => ((i >> 2) % 24 >= 17 ? 35 : 25)), e: { hatPV: "ja", pvKWp: 10, pvDach: "sued", pvNeigung: 35, haushalt: 4000, hatWP: false, pvRegel: "keiner", speicher: 8, speicherKW: 4, speicherZuerst: "speicher" } };
+};
+
+test("Heimspeicher: Energie geht auf, Grenzen werden eingehalten, Reihenfolge Speicher oder Auto", () => {
+  const l = X.speicherLauf(5, 2, [...Array(20).fill(3), ...Array(76).fill(0)], [...Array(20).fill(0), ...Array(76).fill(1)]), sum = (a) => a.reduce((x, y) => x + y, 0) / 4, w = Math.sqrt(0.9);
+  nah(l.anfang + sum(l.ein) * w - sum(l.aus) / w, l.stand[95], 1e-9, "Bilanz"); assert.equal(l.ein[0], 2, "höchstens die Speicherleistung"); nah(l.stand[19], 5, 1e-9); assert.ok(l.stand.every((x) => x >= 0 && x <= 5)); nah(l.stand[95], 0, 1e-9); nah(sum(l.aus), 5 * w, 1e-9); assert.ok(l.ein.every((x, i) => x === 0 || l.aus[i] === 0));
+  const { D, e } = speicherTage(6, 0.8), s = X.eigeneSonne(e, D, "sued"), a = X.eigeneSonne({ ...e, speicherZuerst: "auto" }, D, "sued"), o = X.eigeneSonne({ ...e, speicher: undefined }, D, "sued");
+  assert.deepEqual(s.rest, s.netz); assert.deepEqual(a.rest, o.rest); assert.deepEqual(a.netz, s.netz); a.rest.forEach((r, i) => nah(r, a.akku[i] + a.netz[i], 1e-9)); assert.ok(sum(s.akku) > 9 && sum(s.akku) < 27, "an drei Sommertagen wird ersetzt, was Abend und Nacht verbrauchen"); assert.ok(Math.max(...s.akku) <= 4 + 1e-9);
+  assert.equal(o.stand, undefined); assert.ok(o.akku.every((x) => x === 0)); assert.deepEqual(o.netz, o.rest); s.frei.forEach((f, i) => nah(f, Math.max(0, s.netz[i] - 6), 1e-9, "die Grenze gilt nach dem Speicher"));
+  const j = speicherTage(1, 0.12), w0 = X.eigeneSonne(j.e, j.D, "sued"); assert.ok(sum(w0.akku) > 3 && Math.max(...w0.stand) < 8, "im Winter wird er nicht voll");
+});
+
+test("Auto vor dem Speicher: Der Strom zählt so viel, wie er später im Haus wert wäre", () => {
+  // unabhängige Gegenrechnung: Kosten des Hauses mit und ohne Auto, das zwei Stunden lang lädt
+  const kosten = (e, s, preis, v, auto) => { const u = s.rest.map((r, i) => Math.max(0, r - auto(i))), b = s.ertrag.map((g, i) => (s.rest[i] > 0 ? 0 : Math.max(0, s.haus[i] + s.wp[i] - g))); let st = s.anfang, k = 0; u.forEach((x, i) => { const w = Math.sqrt(0.9), ein = Math.min(e.speicherKW, x, ((e.speicher - st) * 4) / w), aus = x > 0 ? 0 : Math.min(e.speicherKW, b[i], st * 4 * w); st += (ein * w - aus / w) / 4; k += (b[i] - aus) * preis[i] - Math.min(x - ein, 6) * v[i]; }); return { k, st }; };
+  for (const [monat, hoehe] of [[1, 0.12], [1, 0.25], [6, 0.8], [6, 0.35]]) {
+    const { D, preis, e } = speicherTage(monat, hoehe), f = { ...e, speicherZuerst: "auto" }, s = X.eigeneSonne(f, D, "sued"), v = preis.map(() => 8), w = X.speicherWert(f, s, preis, v, 11), ohne = kosten(f, s, preis, v, () => 0); let n = 0;
+    w.forEach((x, t) => { if (s.akku[t] < 0.01) return assert.equal(x, 0); if (t > 190) return; n++; const mit = kosten(f, s, preis, v, (i) => (i >= t - 4 && i < t + 4 ? 11 : 0)); let netz = 0, weg = 0; for (let i = Math.max(0, t - 4); i < t + 4; i++) { const a = Math.min(11, s.rest[i]), g = Math.min(a, s.netz[i]); netz += (Math.min(s.netz[i], 6) - Math.min(s.netz[i] - g, 6)) * 8; weg += a - g; } if (Math.abs(mit.st - ohne.st) < 1e-6) nah(x, Math.max(0, (mit.k - ohne.k - netz) / weg), 1e-6, `Monat ${monat}, Viertelstunde ${t}`); });
+    assert.ok(n > 15); const mittag = w.filter((x) => x > 0), m = mittag.reduce((a, b) => a + b, 0) / mittag.length;
+    if (hoehe === 0.12) assert.ok(m > 0.9 * 25 - 0.5 && m < 0.9 * 35 + 0.5, "Winter: fehlt abends, " + m); if (hoehe === 0.8) nah(w[96 + 7 * 4], 8, 0.5, "Sommermorgen: Der Speicher wird später trotzdem voll");
+  }
+  // drei Schichten: 2 kW ins Netz zu 8 ct, 3 kW sonst in den Speicher zu 27 ct, 6 kW aus dem Netz zu 30 ct
+  nah(X.mischpreis([30], [5], 11, 8, [0], [2], [27])[0], (2 * 8 + 3 * 27 + 6 * 30) / 11, 1e-9); nah(X.mischpreis([30], [5], 1.5, 8, [1], [2], [27])[0], (0.5 * 8) / 1.5, 1e-9); nah(X.mischpreis([30], [5], 11, 8)[0], (5 * 8 + 6 * 30) / 11, 1e-9);
 });
 
 test("Haushalt und Wärmepumpe ergeben übers Jahr den eingetragenen Verbrauch", () => {

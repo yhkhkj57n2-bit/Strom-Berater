@@ -66,23 +66,65 @@ const tagesmittel = (t, i) => { const a = Math.max(0, i - 11), b = Math.min(t.le
 export const grenze = (e) => (e.pvRegel === "mit" ? 100 : e.pvGrenze ?? (e.pvRegel === "alt" ? 100 : 60));
 export const ohneVerguetung = (e, jahr, boerse) => (e.pvRegel === "ohne" || e.pvRegel === "mit") && jahr > e.smartJahr && boerse < 0;
 // Eigener Strom in kW, der im Auto nichts kostet: bei negativem Börsenpreis alles, sonst nur der Teil über der Grenze
-export const umsonst = (e, s, slots, boerse) => s.rest.map((r, i) => (ohneVerguetung(e, slots[i].jahr, boerse[i]) ? r : s.frei[i]));
+export const umsonst = (e, s, slots, boerse) => s.rest.map((r, i) => (ohneVerguetung(e, slots[i].jahr, boerse[i]) ? s.netz[i] : s.frei[i]));
+
+/* Heimspeicher im üblichen Betrieb: Überschuss vom Dach lädt ihn, danach versorgt er Haushalt und Wärmepumpe, bis er leer ist.
+   Aus dem Netz lädt er nicht, und ins Auto gibt er nichts ab. 10 % gehen verloren, je die Hälfte beim Laden und beim Entladen.
+   ueber und bedarf in kW je Viertelstunde. Der Anfangsstand ist unbekannt: Er wird geschätzt, als wäre gestern wie heute gewesen. */
+const WIRKUNG = Math.sqrt(0.9);
+const schrittSpeicher = (voll, kw, stand, u, b) => {
+  const ein = Math.max(0, Math.min(kw, u, ((voll - stand) * 4) / WIRKUNG)), aus = u > 0 ? 0 : Math.min(kw, b, stand * 4 * WIRKUNG);
+  return { ein, aus, stand: Math.min(voll, Math.max(0, stand + (ein * WIRKUNG - aus / WIRKUNG) / 4)) };
+};
+export function speicherLauf(voll, kw, ueber, bedarf) {
+  let stand = 0; const l = { ein: [], aus: [], stand: [] };
+  for (let i = 0; i < Math.min(96, ueber.length); i++) stand = schrittSpeicher(voll, kw, stand, ueber[i], bedarf[i]).stand;
+  l.anfang = stand; ueber.forEach((u, i) => { const x = schrittSpeicher(voll, kw, stand, u, bedarf[i]); stand = x.stand; l.ein.push(x.ein); l.aus.push(x.aus); l.stand.push(stand); });
+  return l;
+}
+
+/* Bekommt das Auto die Sonne vor dem Speicher, fehlt sie später im Haus, falls der Speicher am selben Tag nicht mehr voll wird.
+   Wert in ct je kWh für Strom, der sonst in den Speicher ginge: Die App rechnet nach, was es kostet, wenn das Auto zwei Stunden rund um
+   diese Viertelstunde mit autoKW lädt. preis = Haushaltsstrom, verguetung = Einspeisevergütung je Viertelstunde. */
+export function speicherWert(e, s, preis, verguetung, autoKW) {
+  const n = s.rest.length, voll = e.speicher, kw = e.speicherKW, max = (e.pvKWp * grenze(e)) / 100, bedarf = (i) => Math.max(0, s.haus[i] + s.wp[i] - s.ertrag[i]);
+  const spaet = preis.slice(-96).reduce((a, b) => a + b, 0) / Math.min(96, n), erloes = (f, i) => Math.min(f, max) * verguetung[i];
+  return s.akku.map((x, t) => {
+    if (x < 0.01) return 0;
+    const a = Math.max(0, t - 4), b = Math.min(n, t + 4); let stand = a ? s.stand[a - 1] : s.anfang, kosten = 0, weg = 0; const anteil = (k) => (weg > 1e-6 ? Math.max(0, k / weg) : 0);
+    for (let i = a; i < n; i++) {
+      const auto = i < b ? Math.min(autoKW, s.rest[i]) : 0, y = schrittSpeicher(voll, kw, stand, s.rest[i] - auto, s.rest[i] > 0 ? 0 : bedarf(i)); stand = y.stand;
+      if (auto) { const f = Math.min(auto, s.netz[i]); weg += auto - f; kosten -= erloes(s.netz[i], i) - erloes(s.netz[i] - f, i); }     // die Einspeisung zählt mischpreis() schon
+      kosten += (s.aus[i] - y.aus) * preis[i] + erloes(s.netz[i], i) - erloes(s.rest[i] - auto - y.ein, i);
+      if (i >= b && Math.abs(stand - s.stand[i]) < 1e-6) return anteil(kosten);
+    }
+    return anteil(kosten + (s.stand[n - 1] - stand) * 4 * WIRKUNG * spaet);      // was am Ende der Vorschau im Speicher fehlt
+  });
+}
 
 /* Alles zusammen für jede Viertelstunde der Vorschau, in kW. null = keine Anlage oder keine Sonnendaten.
-   rest = Sonnenstrom, der nach Haushalt und Wärmepumpe übrig ist
+   rest = Sonnenstrom, den das Auto bekommen kann: nach Haushalt und Wärmepumpe, und nach dem Speicher, wenn der zuerst dran ist
+   akku = Sonnenstrom in den Speicher, aus = Strom aus dem Speicher, stand = sein Inhalt in kWh, alles ohne Laden des Autos
+   netz = Sonnenstrom, der ohne Auto ins Netz ginge
    frei = der Teil davon über der Einspeisegrenze. Sie gilt am Netzanschluss, also nach dem Verbrauch im Haus. Ohne Auto würde er abgeregelt. */
 export function eigeneSonne(e, daten, region, slots) {
   const st = daten.strahlung?.[region], t = daten.temp[region]; if (e.hatPV !== "ja" || !(e.pvKWp > 0) || !st) return null;
   const jeStunde = st.map((x, i) => {
     const sek = daten.start + i * 3600, z = slots?.[i * 4] ?? ortszeit(sek), ertrag = leistung(e.pvKWp, e.pvDach, ORTE[region], sek, x, t[i], e.pvNeigung);
     const haus = haushalt(e.haushalt, z), wp = e.hatWP === true && !e.wpZaehler ? waermepumpe(e.wpVerbrauch, region, tagesmittel(t, i)) : 0;
-    const rest = Math.max(0, ertrag - haus - wp); return { ertrag, haus, wp, rest, frei: Math.max(0, rest - (e.pvKWp * grenze(e)) / 100) };
+    const rest = Math.max(0, ertrag - haus - wp); return { ertrag, haus, wp, rest };
   });
   const reihe = (k) => jeStunde.flatMap((x) => [x[k], x[k], x[k], x[k]]);
-  return { ertrag: reihe("ertrag"), haus: reihe("haus"), wp: reihe("wp"), rest: reihe("rest"), frei: reihe("frei") };
+  const s = { ertrag: reihe("ertrag"), haus: reihe("haus"), wp: reihe("wp"), rest: reihe("rest") }, max = (e.pvKWp * grenze(e)) / 100;
+  const l = e.speicher > 0 ? speicherLauf(e.speicher, e.speicherKW, s.rest, s.ertrag.map((x, i) => Math.max(0, s.haus[i] + s.wp[i] - x))) : null;
+  s.akku = l?.ein ?? s.rest.map(() => 0); s.netz = s.rest.map((x, i) => x - s.akku[i]); s.frei = s.netz.map((x) => Math.max(0, x - max));
+  if (l) { s.aus = l.aus; s.stand = l.stand; s.anfang = l.anfang; if (e.speicherZuerst !== "auto") s.rest = s.netz; }
+  return s;
 }
 
-/* Preis je kWh beim Laden mit kw: Was umsonst() liefert, kostet nichts. Der übrige eigene Strom kostet die entgangene Einspeisevergütung,
+/* Preis je kWh beim Laden mit kw: Was umsonst() liefert, kostet nichts. Was ins Netz ginge (ins), kostet die entgangene Einspeisevergütung, was in den Speicher ginge, den Wert aus speicherWert(),
    der Rest kommt aus dem Netz. */
 export const sonnenanteil = (rest, kw) => Math.min(1, rest / kw);
-export const mischpreis = (netz, rest, kw, verguetung, gratis = []) => netz.map((p, i) => { const s = sonnenanteil(rest[i], kw), f = sonnenanteil(gratis[i] ?? 0, kw); return (s - f) * verguetung + (1 - s) * p; });
+export const mischpreis = (netz, rest, kw, verguetung, gratis = [], ins = rest, wert = []) => netz.map((p, i) => {
+  const s = sonnenanteil(rest[i], kw), n = sonnenanteil(ins[i], kw), f = sonnenanteil(gratis[i] ?? 0, kw); return (n - f) * verguetung + (s - n) * (wert[i] ?? 0) + (1 - s) * p;
+});

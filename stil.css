@@ -4,7 +4,7 @@
 --bg:light-dark(#ffffff,#071a21);--flaeche:light-dark(#eef5f6,#0d2831);--ink:light-dark(#0c2129,#e9f3f5);--leise:light-dark(#4f666f,#9db4bc);
 --linie:light-dark(#d3e0e3,#1e3f4a);--kopf:light-dark(#07394a,#05303e);--akzent:light-dark(#0b6f8c,#4cc3dd);--aufakzent:light-dark(#ffffff,#05222c);
 /* Farben mit Bedeutung sind in hell und dunkel gleich, damit zwei Geräte dasselbe zeigen */
---mitte:#e6e8ea;--t1:#f8c8c1;--t2:#ec7c70;--t3:#b92b2e;--prog:#d4581a;--s1:#8b9aa1;--s0:#d23a3b;--normal:#8b9aa1;--teuer:#d23a3b;--sonne:#d39a00}
+--mitte:#e6e8ea;--t1:#f8c8c1;--t2:#ec7c70;--t3:#b92b2e;--prog:#d4581a;--s1:#8b9aa1;--s0:#d23a3b;--normal:#8b9aa1;--teuer:#d23a3b;--sonne:#d39a00;--speicher:#7d62b5}
 /* Günstige Preise: Grün ist voreingestellt, Blau wählbar unter „Angaben“ und auch mit Rot-Grün-Schwäche gut von Rot zu unterscheiden */
 :root,[data-farbe=gruen]{--g3:#006e30;--g2:#45b164;--g1:#afe4b9;--s2:#2a9a4b;--billig:#2a9a4b}
 [data-farbe=blau]{--g3:#1757ac;--g2:#519ced;--g1:#b6d5f8;--s2:#257de0;--billig:#257de0}
