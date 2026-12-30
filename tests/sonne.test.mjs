@@ -22,6 +22,15 @@ test("Ertrag: Dachrichtung, Grenzen und Nacht", () => {
   for (let h = 0; h < 8760; h += 1) for (const d of Object.keys(X.DACH)) { const v = X.leistung(10, d, X.ORTE.nord, sek("2026-01-01T00:00Z") + h * 3600, 0.3, 5); assert.ok(v >= 0 && v <= 9.5); }
 });
 
+test("Flaches Licht spiegelt am Glas, Wetter kommt aus dem Postleitzahlgebiet", () => {
+  // klarer Wintermittag: Die Sonne steht 18° hoch und trifft ein flaches Norddach nur streifend
+  const w = sek("2026-12-21T11:00Z"), nord = X.leistung(10, "nord", X.ORTE.sued, w, 0.28, 0, 8), sued = X.leistung(10, "sued", X.ORTE.sued, w, 0.28, 0, 35); assert.ok(nord > 0.5 && nord < 1.6, "Norddach " + nord); assert.ok(sued > 4 && sued < 7, "Süddach " + sued);
+  const trueb = X.leistung(10, "nord", X.ORTE.sued, w, 0.05, 0, 8) / 0.05, klar = nord / 0.28; assert.ok(trueb > 1.3 * klar, "trübes Licht kommt von oben und wird besser genutzt");
+  const D = { start: sek("2026-06-20T22:00Z"), schritt: 900, boerse: Array(96).fill(1), strahlung: { sued: Array(24).fill(0.2) }, temp: { sued: Array(24).fill(15) }, gebiete: { 72: { o: [48.5, 9.05], w: Array(24).fill(400) } } }, e = { hatPV: "ja", pvKWp: 10, pvDach: "sued", pvNeigung: 30, haushalt: 3500, hatWP: false, pvRegel: "alt" }, um12 = (plz) => X.eigeneSonne({ ...e, plz }, D, "sued").ertrag[48];
+  assert.ok(um12("72000") > 1.5 * um12("70000")); assert.equal(um12("70000"), um12(undefined)); nah(um12("72000"), X.leistung(10, "sued", [48.5, 9.05], D.start + 12 * 3600, 0.4, 15, 30), 1e-9);
+  assert.ok(X.eigeneSonne({ ...e, plz: "72000" }, { ...D, strahlung: undefined }, "sued"), "Gebiete reichen allein");
+});
+
 test("Dachrichtung und Neigung: Norden, flach und senkrecht", () => {
   const p = (dach, n, s = "2026-06-21T11:00Z", g = 0.8) => X.leistung(10, dach, X.ORTE.sued, sek(s), g, 15, n), winter = ["2026-12-21T11:00Z", 0.28];
   for (const d of Object.keys(X.DACH)) nah(p(d, 0), p("sued", 0), 1e-9, "flach ist die Richtung egal: " + d);

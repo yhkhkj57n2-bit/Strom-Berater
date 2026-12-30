@@ -16,6 +16,10 @@ export function sonnenstand(sek, [breite, laenge]) {
   return { cz: Math.sin(b) * Math.sin(dek) + Math.cos(b) * Math.cos(dek) * Math.cos(w), west: Math.cos(dek) * Math.sin(w), sued: Math.sin(b) * Math.cos(dek) * Math.cos(w) - Math.cos(b) * Math.sin(dek), abstand: 1 + 0.033 * Math.cos(g) };
 }
 
+/* Flach auftreffendes Licht spiegelt am Glas (Martin und Ruiz 2001): Bei 80° zur Senkrechten kommen zwei Drittel an, bei Streulicht 95 %.
+   Das zählt vor allem im Winter und bei Dächern nach Norden. */
+const durchGlas = (kosinus) => (1 - Math.exp(-kosinus / 0.16)) / (1 - Math.exp(-1 / 0.16)), GLAS_STREU = 0.95;
+
 /* Leistung einer Anlage in kW aus der Einstrahlung auf den Boden (kWh/m² in einer Stunde). Die Strahlung wird in direktes und
    gestreutes Licht geteilt (Erbs 1982) und auf das geneigte Dach umgerechnet. 14 % Verlust für Wechselrichter, Leitung und Schmutz,
    warme Module leisten 0,35 % weniger je Grad. */
@@ -25,8 +29,8 @@ export function leistung(kwp, dach, ort, sek, strahlung, temp, neigung = 35) {
   const streu = strahlung * (kt <= 0.22 ? 1 - 0.09 * kt : kt <= 0.8 ? 0.9511 - 0.1604 * kt + 4.388 * kt ** 2 - 16.638 * kt ** 3 + 12.336 * kt ** 4 : 0.165);
   const flaechen = DACH[dach] ?? DACH.sued; let p = 0;
   for (const a of flaechen) {
-    const auf = Math.max(0, s.cz * Math.cos(b) + Math.sin(b) * (s.sued * Math.cos(a * RAD) + s.west * Math.sin(a * RAD))), direkt = Math.min(1.1, (strahlung - streu) * (s.cz > 0.05 ? auf / s.cz : 0));
-    const schraeg = direkt + (streu * (1 + Math.cos(b))) / 2 + (0.2 * strahlung * (1 - Math.cos(b))) / 2;
+    const auf = Math.max(0, s.cz * Math.cos(b) + Math.sin(b) * (s.sued * Math.cos(a * RAD) + s.west * Math.sin(a * RAD))), direkt = Math.min(1.1, (strahlung - streu) * (s.cz > 0.05 ? auf / s.cz : 0)) * durchGlas(auf);
+    const schraeg = direkt + (GLAS_STREU * (streu * (1 + Math.cos(b)) + 0.2 * strahlung * (1 - Math.cos(b)))) / 2;
     p += schraeg * (1 - 0.0035 * (temp + 30 * schraeg - 25));
   }
   return Math.max(0, Math.min(0.95 * kwp, (kwp * 0.86 * p) / flaechen.length));
@@ -108,9 +112,10 @@ export function speicherWert(e, s, preis, verguetung, autoKW) {
    netz = Sonnenstrom, der ohne Auto ins Netz ginge
    frei = der Teil davon über der Einspeisegrenze. Sie gilt am Netzanschluss, also nach dem Verbrauch im Haus. Ohne Auto würde er abgeregelt. */
 export function eigeneSonne(e, daten, region, slots) {
-  const st = daten.strahlung?.[region], t = daten.temp[region]; if (e.hatPV !== "ja" || !(e.pvKWp > 0) || !st) return null;
+  // Sonne aus dem Postleitzahlgebiet (erste zwei Ziffern), ersatzweise aus der Region
+  const g = daten.gebiete?.[String(e.plz ?? "").slice(0, 2)], st = g ? g.w.map((x) => x / 1000) : daten.strahlung?.[region], ort = g?.o ?? ORTE[region], t = daten.temp[region]; if (e.hatPV !== "ja" || !(e.pvKWp > 0) || !st) return null;
   const jeStunde = st.map((x, i) => {
-    const sek = daten.start + i * 3600, z = slots?.[i * 4] ?? ortszeit(sek), ertrag = leistung(e.pvKWp, e.pvDach, ORTE[region], sek, x, t[i], e.pvNeigung);
+    const sek = daten.start + i * 3600, z = slots?.[i * 4] ?? ortszeit(sek), ertrag = leistung(e.pvKWp, e.pvDach, ort, sek, x, t[i], e.pvNeigung);
     const haus = haushalt(e.haushalt, z), wp = e.hatWP === true && !e.wpZaehler ? waermepumpe(e.wpVerbrauch, region, tagesmittel(t, i)) : 0;
     const rest = Math.max(0, ertrag - haus - wp); return { ertrag, haus, wp, rest };
   });

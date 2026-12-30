@@ -26,6 +26,7 @@ Günstige Preise sind grün. Unter „Angaben“ lässt sich Blau wählen, das a
 | `abgleich.js` | Verschlüsselter Abgleich zwischen den eigenen Geräten |
 | `sw.js` | Letzter Stand ohne Internet |
 | `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
+| `werkzeuge/gebiete.py` | Wetterpunkte für die Sonnenvorhersage je zweistelligem Postleitzahlgebiet |
 | `daten/` | Aktuelle Preise und Archiv der Prognosen |
 | `.github/workflows/aktualisieren.yml` | Rechnet um 4:00, 13:30 und 14:30 Uhr neu und liefert die App aus |
 | `werkzeuge/faellig.py` | Prüft, ob ein Rechenlauf fällig ist, und holt fehlende Börsenpreise nach |

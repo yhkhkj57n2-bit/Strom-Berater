@@ -36,9 +36,10 @@ function preis(geraet = "", reihe = "boerse") {
   if (!gemerkt.has(k)) { if (gemerkt.size > 30) gemerkt.clear(); gemerkt.set(k, R.preisreihe(e, S, D[reihe], geraet)); }
   return gemerkt.get(k);
 }
+const gebiet = () => { const g = String(Z.werte.plz ?? "").slice(0, 2); return D.gebiete?.[g] ? g : ""; };
 // Eigene Sonne je Viertelstunde in kW, null ohne Anlage. Hat die Wallbox einen eigenen Zähler, kommt der Strom vom Dach dort nicht an.
 function sonne() {
-  const e = E(), o = R.REGION(Z.werte.plz), k = "sonne" + JSON.stringify([o, e.hatPV, e.pvKWp, e.pvDach, e.pvNeigung, X.grenze(e), e.haushalt, e.hatWP, e.wpVerbrauch, e.wpZaehler, e.speicher, e.speicherKW, e.speicherZuerst]);
+  const e = E(), o = R.REGION(Z.werte.plz), k = "sonne" + JSON.stringify([o, gebiet(), e.hatPV, e.pvKWp, e.pvDach, e.pvNeigung, X.grenze(e), e.haushalt, e.hatWP, e.wpVerbrauch, e.wpZaehler, e.speicher, e.speicherKW, e.speicherZuerst]);
   if (!gemerkt.has(k)) gemerkt.set(k, X.eigeneSonne(e, D, o, S)); return gemerkt.get(k);
 }
 const wallboxGetrennt = (e) => e.modul === "2" && !!e.zaehlerAuto, sonneAuto = () => (wallboxGetrennt(E()) ? null : sonne()), ladeKW = (e) => Math.min(e.wallbox, e.autoKW);
@@ -194,7 +195,7 @@ function sonnenBild(waehle) {
   svg.setAttribute("viewBox", `0 0 ${B} ${H}`); svg.style.height = H + "px"; svg.innerHTML = t; wischen(svg, L, (a) => { const k = i0 + Math.floor(a * n); if (k !== wahlH) waehle(k); });
   const j = wahlH - i0, g = summe("ertrag"), r = summe("rest"), ak = summe("akku"), autoVor = E().speicherZuerst === "auto", ab = i0 * 4, tagI = Array.from({ length: 96 }, (_, k) => ab + k).filter((i) => i < N && gratis[i] > 0.01), fr = tagI.reduce((x, i) => x + gratis[i] / 4, 0), ueber = tagI.some((i) => !negativ(i)), minus = tagI.some(negativ), gehen = (x) => `${nf(x, 0) === "1" ? "geht" : "gehen"} ${nf(x, 0)} kWh`, gratisText = fr >= 0.5 ? `, ${nf(fr, 0)} kWh davon ${ueber && minus ? "kosten im Auto nichts" : minus ? "ohne Einspeisevergütung" : "über deiner Einspeisegrenze"}` : "", tag = tagName(S[wahlH * 4].tag), wp = wert("wp", j), satz = g < 0.5 ? "Die Anlage liefert voraussichtlich fast nichts." : `Die Anlage liefert voraussichtlich ${nf(g, 0)} kWh. ${ak >= 0.5 && !autoVor ? `Davon ${gehen(ak)} in den Speicher${r < 0.5 ? ", sonst bleibt fast nichts übrig." : ` und ${nf(r, 0)} kWh ${nf(r, 0) === "1" ? "bleibt" : "bleiben"} übrig${gratisText}.`}` : r < 0.5 ? "Davon bleibt fast nichts übrig." : `Davon ${nf(r, 0) === "1" ? "ist" : "sind"} ${nf(r, 0)} kWh übrig${gratisText}.${ak >= 0.5 ? ` Lädt das Auto nicht, ${gehen(ak)} davon in den Speicher.` : ""}`}`;
   $("#sonneGratis").hidden = !tagI.length; $("#sonneGratis").lastElementChild.textContent = ueber && minus ? "kostet im Auto nichts" : minus ? "keine Vergütung, Börsenpreis negativ" : "über der Einspeisegrenze, ginge sonst verloren";
-  $("#sonneTitel").textContent = `Eigene Sonne: ${mitten(tag)}`; $("#sonneSumme").textContent = `${satz} Geschätzt aus der Wettervorhersage für deine Region.`;
+  $("#sonneTitel").textContent = `Eigene Sonne: ${mitten(tag)}`; $("#sonneSumme").textContent = `${satz} Geschätzt aus der Wettervorhersage für ${gebiet() ? `das Postleitzahlgebiet ${gebiet()}` : "deine Region"}.`;
   $("#sonneAblese").innerHTML = `<b>${nf(stunde("rest", j))} kW</b><span>übrig von ${S[wahlH * 4].h} bis ${S[wahlH * 4].h + 1} Uhr<br>Anlage ${nf(wert("ertrag", j))}, Haushalt ${nf(wert("haus", j))}${wp ? `, Wärmepumpe ${nf(wp)}` : ""} kW${s.stand ? `<br>Speicher danach etwa ${nf((s.stand[Math.min(N, wahlH * 4 + 4) - 1] / E().speicher) * 100, 0)} %` : ""}</span>`;
   svg.setAttribute("aria-label", `Eigene Sonne in kW je Stunde, ${tag}. ${satz}`);
 }

@@ -10,6 +10,7 @@ import datetime as dt, json, os, pathlib, sys, time, urllib.request
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np, pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
+from gebiete import GEBIETE
 
 ZIEL = pathlib.Path(__file__).resolve().parent.parent / "daten" / "preise.json"
 ARCHIV = ZIEL.with_name("archiv.json")
@@ -101,6 +102,36 @@ def strahlung(wetter, stunden):
     """Einstrahlung je Region in kWh/m2 fuer die Stunde ab dem Zeitpunkt. Der Wetterdienst meldet sie immer fuer die Stunde davor."""
     danach = wetter.xs("solar", axis=1, level=1).reindex(stunden + pd.Timedelta(hours=1))
     return {o: [round(max(0.0, float(x)), 3) for x in danach[o].fillna(danach[NACHBARN.get(o, SONNE)].mean(axis=1)).ffill().fillna(0)] for o in ORTE}
+
+
+def strahlung_gebiete(stunden, laden=None):
+    """Einstrahlung in W/m2 je zweistelligem Postleitzahlgebiet, fuer die eigene Photovoltaik. o = Ort, w = Werte je Stunde ab dem Zeitpunkt.
+    Fehlt ein Wert, gilt das Mittel der drei naechsten Gebiete mit Wert. Faellt der Abruf ganz aus, nimmt die App die sechs Regionen."""
+    ende = time.time() + 120          # ist der Dienst langsam, reichen die bis dahin geladenen Gebiete
+    def eins(g):
+        la, lo = GEBIETE[g]
+        if time.time() > ende:
+            return g, None
+        try:
+            w = (laden or hole)(f"https://api.brightsky.dev/weather?lat={la}&lon={lo}&date={stunden[0]:%Y-%m-%dT%H:%MZ}"
+                                f"&last_date={stunden[-1] + pd.Timedelta(hours=2):%Y-%m-%dT%H:%MZ}")["weather"]
+            r = pd.Series([z["solar"] for z in w], index=pd.to_datetime([z["timestamp"] for z in w], utc=True), dtype=float)
+            return g, r[~r.index.duplicated()].reindex(stunden + pd.Timedelta(hours=1))
+        except Exception as f:
+            print(f"Gebiet {g}: {f}", file=sys.stderr)
+            return g, None
+    with ThreadPoolExecutor(4) as pool:
+        t = pd.DataFrame({g: r for g, r in pool.map(eins, GEBIETE) if r is not None})
+    if t.shape[1] < len(GEBIETE) / 2 or t.isna().mean().mean() > 0.3:
+        return {}
+    aus = {}
+    for g, (la, lo) in GEBIETE.items():
+        nah = sorted((x for x in t if x != g), key=lambda x: (GEBIETE[x][0] - la) ** 2 + ((GEBIETE[x][1] - lo) * 0.63) ** 2)
+        w = t[g].copy() if g in t else pd.Series(np.nan, index=t.index)
+        for i in w.index[w.isna()]:
+            w[i] = np.mean([t.at[i, x] for x in nah if not np.isnan(t.at[i, x])][:3] or [0])
+        aus[g] = {"o": [la, lo], "w": [round(max(0.0, x) * 1000) for x in w]}
+    return aus
 
 
 def lade_vorhersagefehler(tage_zurueck):
@@ -311,7 +342,7 @@ def main():
         "temp": {o: [round(float(x), 1) for x in wst[(o, "temperature")]] for o in ORTE},
         "wind": [round(float(x), 1) for x in wst.xs("wind_speed", axis=1, level=1).mean(axis=1)],
         "sonne": [round(float(x), 3) for x in wst[[(o, "solar") for o in SONNE]].mean(axis=1)],
-        "strahlung": strahlung(wetter, st),
+        "strahlung": strahlung(wetter, st), "gebiete": strahlung_gebiete(st),
     }, separators=(",", ":")))
     print("bekannt bis", ab.tz_convert(TZ), "| Vorschau bis", ende, "| Trainingsstunden", len(X))
     t = P.m.groupby(raster.tz_convert(TZ).date).agg(["min", "mean", "max"]) / 10
