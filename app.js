@@ -121,11 +121,12 @@ function wischenKarte(karte, fn) {
 }
 
 /* ---------- Seite Preise ---------- */
+const uhrText = () => { const z = R.ortszeit(jetztSek); return `${WT[z.wt]} ${datum(z.tag)}, ${uhrzeit(jetztSek)} Uhr`; };
 function seitePreise() {
   const e = E(), p = preis(), h = stundenMittel(p), sort = [...h].sort((x, y) => x - y), st = stufen(sort), jh = jetztI >> 2, jetzt = p[jetztI], wort = GRUPPE[st(h[jh])];
   const b = R.bestesFenster(p, 12, { von: jetztI }), bm = b.k / 12, diff = jetzt - bm;
   if (wahlH < 0 || wahlH >= h.length) wahlH = jh;
-  seite.innerHTML = `<section class="kopf"><p>Dein Endpreis jetzt</p><div class="gross">${nf(jetzt)}<small>ct/kWh</small></div>
+  seite.innerHTML = `<section class="kopf"><p>Dein Endpreis jetzt, <span id="uhr">${uhrText()}</span></p><div class="gross">${nf(jetzt)}<small>ct/kWh</small></div>
   <h1>Strom ist gerade ${["günstig", "mittelteuer", "teuer"][wort]}.</h1>
   <p>${diff > 0.5 ? `Am günstigsten wird es ${mitten(spanne(b.a, b.a + 12))}. Dann kostet die Kilowattstunde ${ct(bm)}, also ${ct(diff)} weniger als jetzt (${prognoseSatz(b.a)}).` : `Günstiger wird es in den nächsten Tagen kaum noch. Große Verbraucher kannst du jetzt starten.`}</p>${hinweise()}</section>
   ${e.tarif === "fest" ? tarifVergleich(e, h, jh) : ""}
@@ -626,7 +627,7 @@ function zeigen() {
   const o = ort(); seite.onclick = o === "angaben" ? klickAngaben : null; waechter?.disconnect();
   if (RECHT[o]) seite.innerHTML = RECHT[o](BETREIBER);      // geht auch, wenn keine Preise da sind
   else if (!D) seite.innerHTML = `<p class="innen lade">${ohnePreise || "Preise und Wetter werden geladen …"}</p>`;
-  else { stelleUhr(); SEITEN[o](); }
+  else { stelleUhr(); gezeigt = jetztI; SEITEN[o](); }
   punkt();
   $$("nav a").forEach((a) => (a.hash === "#" + o ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
 }
@@ -642,12 +643,31 @@ async function holePreise() {
   const s = R.ortszeit(D.stand); $("#stand").textContent = `Stand ${datum(s.tag)} ${String(s.h).padStart(2, "0")}:${String(s.min % 60).padStart(2, "0")} Uhr`;
   return true;
 }
-document.addEventListener("visibilitychange", async () => {
-  if (document.hidden) return; const ruhig = () => ort() !== "angaben" && !seite.contains(document.activeElement);
-  if (ruhig()) zeigen();
-  if (Date.now() - geholt > 10 * 60000 && (await holePreise().catch(() => false))) { ladeArchiv(); if (ruhig()) zeigen(); }
-  A.gleicheAb("start");
-});
+/* Immer auf der aktuellen Stunde. Das iPhone friert die App im Hintergrund ein und meldet die Rückkehr nicht immer.
+   Deshalb sieht sie zusätzlich alle 10 Sekunden nach: Kam lange kein Takt, war sie eingefroren. */
+let takt = Date.now(), gezeigt = -1;
+const schreibt = () => { const a = document.activeElement; return seite.contains(a) && a.matches("textarea,select,input:not([type=range],[type=radio],[type=checkbox])") || !!$("#satz")?.value; };
+async function auffrischen(zurueck, holen) {
+  if (document.hidden) return; zurueck ||= Date.now() - takt > 60000; takt = Date.now(); if (!D) return;
+  const mitgehen = zurueck || wahlH === jetztI >> 2; stelleUhr(); if (mitgehen) wahlH = jetztI >> 2;      // eine selbst gewählte Stunde bleibt, solange die App offen ist
+  const ruhig = () => ort() !== "angaben" && !RECHT[ort()] && !schreibt() && (zurueck || ort() === "preise" || !seite.contains(document.activeElement));
+  if ((zurueck || jetztI !== gezeigt) && ruhig()) zeigen(); else if ($("#uhr")) $("#uhr").textContent = uhrText();
+  // Bleibt die App offen, kommen neue Preise alle halbe Stunde. Ohne Internet wartet der nächste Versuch fünf Minuten.
+  if (holen || (Date.now() - geholt > (zurueck ? 10 : 30) * 60000 && mitgehen)) { const neu = await holePreise().catch(() => { geholt = Date.now() - 25 * 60000; return null; }); if (neu) { ladeArchiv(); if (ruhig()) zeigen(); } if (zurueck) A.gleicheAb("start"); return neu !== null; }
+  if (zurueck) A.gleicheAb("start");
+}
+document.addEventListener("visibilitychange", () => auffrischen(true)); addEventListener("pageshow", (ev) => ev.persisted && auffrischen(true)); addEventListener("focus", () => auffrischen()); setInterval(auffrischen, 10000);
+/* Runterziehen am Seitenanfang. Nur in der App vom Home-Bildschirm, denn im Browser gibt es das schon. */
+if (navigator.standalone) {
+  const z = $("#ziehen"); let y0 = null, x0, weit = 0, laeuft = false; const zeige = (text, an) => { z.textContent = text; z.classList.toggle("an", an); };
+  addEventListener("touchstart", (ev) => { y0 = !laeuft && scrollY <= 0 && ev.touches.length === 1 ? ev.touches[0].clientY : null; x0 = ev.touches[0].clientX; weit = 0; }, { passive: true });
+  addEventListener("touchmove", (ev) => { if (y0 == null) return; const d = ev.touches[0].clientY - y0; if (d < 0 || (weit < 20 && Math.abs(ev.touches[0].clientX - x0) > Math.max(12, d))) { y0 = null; return zeige("", false); } weit = d; if (d > 20) zeige(d > 90 ? "Loslassen zum Aktualisieren" : "Zum Aktualisieren weiter ziehen", true); }, { passive: true });
+  const los = async (ev) => {
+    if (y0 == null) return; y0 = null; if (weit <= 90 || ev.type === "touchcancel") return zeige("", false);
+    laeuft = true; zeige("Wird aktualisiert …", true); const gut = await auffrischen(true, true); zeige(gut ? `Aktualisiert um ${uhrzeit(Date.now() / 1000)} Uhr` : "Keine Verbindung, Preise vom letzten Stand", true); setTimeout(() => { laeuft = false; zeige("", false); }, 1800);
+  };
+  addEventListener("touchend", los); addEventListener("touchcancel", los);
+}
 fetch("betreiber.json", { cache: "no-cache" }).then((r) => r.json()).catch(() => ({})).then((b) => { const da = RECHT[ort()]; BETREIBER = b; $('footer a[href="#impressum"]').hidden = !hatKontakt(b); if (da) zeigen(); });
 A.starte({ Z: () => Z, sichere: ablegen, uebernimm, tippt, melde });
 if (RECHT[ort()]) zeigen();
