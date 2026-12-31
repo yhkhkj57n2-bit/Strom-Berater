@@ -4,6 +4,7 @@ import { TEILE, AUTOS, GRENZE, pruefeAngaben, netzUmziehen } from "./angaben.js"
 import { NETZBETREIBER, NETZ_STAND } from "./netzbetreiber.js";
 import { impressum, datenschutz, hatKontakt } from "./rechtliches.js";
 import * as A from "./abgleich.js";
+import { preisFarbe, imMinus, wortNr, WORT, LEISTEN } from "./farben.js";
 
 const $ = (s, w = document) => w.querySelector(s), $$ = (s, w = document) => [...w.querySelectorAll(s)];
 const esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -20,12 +21,8 @@ try { const x = JSON.parse(localStorage.getItem(PLATZ)); if (x?.werte) Z = { ...
 // Frühere Fassungen kannten nur eine Fahrt (Z.fahrt). Akkustand und Ladeart stehen weiter dort, die Fahrten in Z.fahrten.
 const umziehen = () => { if (!Array.isArray(Z.fahrten)) Z.fahrten = [{ km: Z.fahrt.km, tag: Z.fahrt.tag, zeit: Z.fahrt.zeit || "08:00", ende: "18:00", strecke: Z.fahrt.strecke || "gemischt", ...(Z.fahrt.tag ? {} : { bsp: true }) }]; Z.fahrt.eingabe ??= Z.fahrt.socTs; };
 umziehen(); Z.werte = netzUmziehen(Z.werte);
-// Farbe für günstige Preise. Sie steht bei den Angaben, damit der Abgleich sie mitnimmt, zählt aber nicht als Angabe.
-const FARBEN = [["gruen", "Grün"], ["blau", "Blau"]], farbwahl = () => (Z.werte.farbe === "blau" ? "blau" : "gruen");
-const faerben = () => { document.documentElement.dataset.farbe = farbwahl(); };
-faerben();
 const ablegen = () => { try { localStorage.setItem(PLATZ, JSON.stringify(Z)); } catch {} };
-function speichern() { Z.ts = Date.now(); A.geaendert(); ablegen(); punkt(); faerben(); }
+function speichern() { Z.ts = Date.now(); A.geaendert(); ablegen(); punkt(); }
 
 /* ---------- Daten ---------- */
 let D, S, N, ARCHIV = null, jetztI, jetztSek, alt = false, neuer = false, wahlH = 0;
@@ -65,11 +62,10 @@ const spanne = (a, b) => `${tagName(S[a].tag)}, ${hm(a)} bis ${b % 96 === 0 || b
 const mitten = (t) => t.replace(/^(Heute|Morgen|Gestern)/, (m) => m.toLowerCase());   // Tagesname mitten im Satz
 const tage = () => [...new Set(S.map((s) => s.tag))];
 const stundenMittel = (p) => Array.from({ length: Math.floor(N / 4) }, (_, h) => R.mittel(p.slice(h * 4, h * 4 + 4)));
-// Eine Farbskala für Überblick, Detailgrafik und Wörter: Rang des Preises unter allen gezeigten Stunden, in sieben gleich großen Gruppen
-const stufen = (sort) => (x) => Math.min(6, Math.floor((sort.findIndex((y) => y >= x - 1e-9) / sort.length) * 7));
-const WORT = ["günstig", "mittel", "teuer"], GRUPPE = [0, 0, 1, 1, 1, 2, 2], KARTE = ["--g3", "--g2", "--g1", "--mitte", "--t1", "--t2", "--t3"];
-/* Farbe einer Stunde für Überblick und Detailgrafik, vergangene Stunden sind blass */
-const farbe = (stufe, vorbei) => vorbei ? `color-mix(in srgb,var(${KARTE[stufe]}) 30%,#fff)` : `var(${KARTE[stufe]})`;
+/* Farbe einer Stunde für Überblick und Detailgrafik (farben.js), vergangene Stunden sind blass */
+const farbe = (f, vorbei) => (vorbei ? `color-mix(in srgb,${f} 30%,#fff)` : f);
+const tonVon = (h) => { const b = stundenMittel(D.boerse); return (k) => preisFarbe(h[k], b[k]); }, stundeImMinus = (k) => imMinus(R.mittel(D.boerse.slice(k * 4, k * 4 + 4)));
+const farbleiste = ({ marken, bild }, name, ohne = []) => `<div class="skala2"><div style="background:${bild}"></div>${marken.map((g, i) => (ohne.includes(g) ? "" : `<em style="left:${(100 * i) / (marken.length - 1)}%">${String(g).replace("-", "−")}</em>`)).join("")}<u>${name}</u></div>`;
 
 /* ---------- Bausteine ---------- */
 const wichtige = () => { const e = E(), w = Z.werte; return TEILE.flatMap((t) => t.felder.filter((f) => f.wichtig && (!f.wenn || f.wenn(e, w)))); };
@@ -123,7 +119,7 @@ function wischenKarte(karte, fn) {
 /* ---------- Seite Preise ---------- */
 const uhrText = () => { const z = R.ortszeit(jetztSek); return `${WT[z.wt]} ${datum(z.tag)}, ${uhrzeit(jetztSek)} Uhr`; };
 function seitePreise() {
-  const e = E(), p = preis(), h = stundenMittel(p), sort = [...h].sort((x, y) => x - y), st = stufen(sort), jh = jetztI >> 2, jetzt = p[jetztI], wort = GRUPPE[st(h[jh])];
+  const e = E(), p = preis(), h = stundenMittel(p), ton = tonVon(h), jh = jetztI >> 2, jetzt = p[jetztI], wort = wortNr(h[jh]);
   const b = R.bestesFenster(p, 12, { von: jetztI }), bm = b.k / 12, diff = jetzt - bm;
   if (wahlH < 0 || wahlH >= h.length) wahlH = jh;
   seite.innerHTML = `<section class="kopf"><p>Dein Endpreis jetzt, <span id="uhr">${uhrText()}</span></p><div class="gross">${nf(jetzt)}<small>ct/kWh</small></div>
@@ -133,17 +129,18 @@ function seitePreise() {
   <section class="innen"><h2>Die nächsten Tage auf einen Blick</h2><p class="leise klein" style="margin:6px 0 14px">Jedes Feld ist eine Stunde. <span class="mitFinger">Wische darüber oder tippe eine Stunde an.</span><span class="mitMaus">Fahr mit der Maus darüber. Ein Klick hält die Stunde fest.</span></p>
   <div class="karte">${tage().map((t) => {
     const i0 = S.findIndex((s) => s.tag === t) >> 2, pr = S[i0 * 4 + 4].prognose;
-    return `<button class="reihe" data-tag="${i0}" aria-pressed="${S[wahlH * 4].tag === t}" aria-label="${tagName(t)}, ${pr ? "Prognose" : "fester Preis"}, im Mittel ${ct(R.mittel(h.slice(i0, i0 + 24)))}"><span><b>${tagName(t, true)}</b>${pr ? "Prognose" : "fest"}</span><div class="zellen">${h.slice(i0, i0 + 24).map((x, j) => `<i data-h="${i0 + j}" class="${i0 + j < jh ? "vorbei" : i0 + j === jh ? "jetzt" : ""}" style="background-color:${farbe(st(x), i0 + j < jh)}"></i>`).join("")}</div></button>`;
+    return `<button class="reihe" data-tag="${i0}" aria-pressed="${S[wahlH * 4].tag === t}" aria-label="${tagName(t)}, ${pr ? "Prognose" : "fester Preis"}, im Mittel ${ct(R.mittel(h.slice(i0, i0 + 24)))}"><span><b>${tagName(t, true)}</b>${pr ? "Prognose" : "fest"}</span><div class="zellen">${h.slice(i0, i0 + 24).map((x, j) => `<i data-h="${i0 + j}" class="${i0 + j < jh ? "vorbei" : i0 + j === jh ? "jetzt" : ""}${i0 + j >= jh && x > 75 ? " tief" : ""}" style="background-color:${farbe(ton(i0 + j), i0 + j < jh)}"></i>`).join("")}</div></button>`;
   }).join("")}</div><div class="stunden"><span></span><span>0</span><span>6</span><span>12</span><span><span>18</span><span>24 Uhr</span></span></div>
-  <div class="legende"><span>${ct(sort[0])} <span>${KARTE.map((k) => `<i style="background:var(${k})"></i>`).join("")}</span> ${ct(sort[sort.length - 1])}</span><span><i class="zwahl"></i>ausgewählt&ensp; <i class="zjetzt"></i>jetzt</span></div></section>
+  <div class="leiter" role="img" aria-label="Farbskala für den Endpreis: unter 30 Cent grün, ab 30 Cent gelb bis orange, ab 40 Cent rot, ab 60 Cent lila. Börsenpreise von 0 Cent und darunter sind blau.">${farbleiste(LEISTEN.boerse, "Börsenpreis")}${farbleiste(LEISTEN.endpreis, "Endpreis in ct/kWh", [15])}</div>
+  <div class="legende"><span><i class="zwahl"></i>ausgewählt&ensp; <i class="zjetzt"></i>jetzt</span></div></section>
   <section class="innen zwei"><div><h2 id="tagTitel"></h2><div class="ablese fest" id="ablese" aria-live="polite"></div><svg class="bild" id="tagBild" tabindex="0" role="img"></svg>
-  <div class="legende woerter">${WORT.map((w, i) => `<span><span>${KARTE.filter((_, j) => GRUPPE[j] === i).map((k) => `<i style="background:var(${k})"></i>`).join("")}</span>${w}</span>`).join("")}<span id="blass"></span></div></div>
+  <div class="legende woerter">${["günstig, unter 30 ct", "mittel", "teuer, ab 40 ct"].map((w, i) => `<span><i style="background:${LEISTEN.woerter[i]}"></i>${w}</span>`).join("")}<span id="blau"><i style="background:${LEISTEN.boerse.bild}"></i>Börsenpreis 0 oder negativ</span><span id="blass"></span></div></div>
   <div><h2 id="teileTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="teileText"></p><dl class="teile eng" id="teile"></dl></div></section>
   ${sonne() ? `<section class="innen" id="sonneTeil"><h2 id="sonneTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="sonneSumme"></p><div class="ablese fest" id="sonneAblese" aria-live="polite"></div><svg class="bild" id="sonneBild" role="img"></svg>
   <div class="legende woerter"><span><span><i style="background:var(--sonne)"></i></span>übrig, zum Beispiel fürs Auto</span>${sonne().stand ? `<span><span><i style="background:var(--speicher)"></i></span>in den Speicher${E().speicherZuerst === "auto" ? ", wenn das Auto nicht lädt" : ""}</span>` : ""}<span><span><i style="background:var(--normal)"></i></span>${sonne().wp.some((x) => x) ? "brauchen Haushalt und Wärmepumpe" : "braucht der Haushalt"}</span><span id="sonneGratis" hidden><span><i class="streifen"></i></span><span></span></span></div></section>` : ""}
   <section class="innen"><details><summary><b>Alle Werte des Tages</b></summary><div class="scroll" id="tabelle"></div></details></section>
   <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0). Wetter: Deutscher Wetterdienst über Bright Sky. Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung dynamic_energy_fees (MIT-Lizenz). Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
-  const male = () => tagBild(p, h, st);
+  const male = () => tagBild(p, h, ton);
   wischenKarte($(".karte"), (k) => { wahlH = k; male(); });
   $("#tagBild").onkeydown = (ev) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[ev.key]; if (d) { ev.preventDefault(); wahlH = Math.max(0, Math.min(h.length - 1, wahlH + d)); male(); } };
   beobachte($("#tagBild"), male);
@@ -152,20 +149,20 @@ function tarifVergleich(e, h, jh) {
   const m = R.mittel(h.slice(jh)), d = e.festpreis - m;
   return `<section class="innen"><div class="hinweis"><b>Du hast einen festen Preis</b><p>Ein dynamischer Tarif läge in den nächsten Tagen im Mittel bei ${ct(m)}, dein Festpreis ist ${ct(e.festpreis)}${Z.werte.festpreis ? "" : " (Beispielwert)"}. ${d > 0 ? `Dynamisch wäre also ${ct(d)} günstiger` : `Dein Festpreis ist also ${ct(-d)} günstiger`}, ohne Grundgebühr. Alle Zeiten hier gelten für einen dynamischen Tarif.</p></div></section>`;
 }
-function tagBild(p, h, st) {
+function tagBild(p, h, ton) {
   const svg = $("#tagBild"); if (!svg) return;
   const i0 = Math.floor(wahlH / 24) * 24, B = svg.clientWidth || 340, H = 210, L = 30, U = 24, O = 12, hh = h.slice(i0, i0 + 24), jh = jetztI >> 2;
   const lo = stundenMittel(preis("", "tief")).slice(i0, i0 + 24), hi = stundenMittel(preis("", "hoch")).slice(i0, i0 + 24);
   const max = Math.ceil(Math.max(...hi, 10) / 10) * 10, min = Math.min(0, Math.floor(Math.min(...lo) / 10) * 10), y = (v) => O + (H - O - U) * (1 - (v - min) / (max - min)), w = (B - L) / 24;
-  let s = ""; for (let v = min; v <= max; v += max - min > 50 ? 20 : 10) s += `<line x1="${L}" x2="${B}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linie)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  const teil = max - min > 50 ? 20 : 10; let s = ""; for (let v = Math.ceil(min / teil) * teil; v <= max; v += teil) s += `<line x1="${L}" x2="${B}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linie)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
   hh.forEach((v, j) => {
     const x = L + j * w + 1, b = Math.min(24, w - 2), o = Math.min(y(v), y(0)), ho = Math.max(1, Math.abs(y(v) - y(0))), k = i0 + j, pr = S[k * 4].prognose, r = Math.min(4, ho, b / 2);
-    s += `<g data-h="${k}"><path class="saeule" d="M${x},${o + ho}V${o + r}q0,${-r} ${r},${-r}h${b - 2 * r}q${r},0 ${r},${r}V${o + ho}z" fill="${farbe(st(v), k < jh)}"/>${pr ? ["var(--bg)", "var(--ink)"].map((f, q) => `<line x1="${x + b / 2}" x2="${x + b / 2}" y1="${y(hi[j])}" y2="${y(lo[j])}" stroke="${f}" stroke-width="${q ? 1.5 : 4}"/>`).join("") : ""}</g>`;
+    s += `<g data-h="${k}"><path class="saeule" d="M${x},${o + ho}V${o + r}q0,${-r} ${r},${-r}h${b - 2 * r}q${r},0 ${r},${r}V${o + ho}z" fill="${farbe(ton(k), k < jh)}"/>${pr ? ["var(--bg)", "var(--ink)"].map((f, q) => `<line x1="${x + b / 2}" x2="${x + b / 2}" y1="${y(hi[j])}" y2="${y(lo[j])}" stroke="${f}" stroke-width="${q ? 1.5 : 4}"/>`).join("") : ""}</g>`;
     if (k === wahlH) s += `<rect x="${x - 1}" y="${O - 8}" width="${b + 2}" height="${H - U - O + 8}" rx="4" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
   });
   [0, 6, 12, 18].forEach((j) => (s += `<text x="${L + j * w}" y="${H - 5}">${j} Uhr</text>`));
   svg.setAttribute("viewBox", `0 0 ${B} ${H}`); svg.style.height = H + "px"; svg.innerHTML = s;
-  wischen(svg, L, (a) => { const k = i0 + Math.floor(a * hh.length); if (k !== wahlH) { wahlH = k; tagBild(p, h, st); } });
+  wischen(svg, L, (a) => { const k = i0 + Math.floor(a * hh.length); if (k !== wahlH) { wahlH = k; tagBild(p, h, ton); } });
   const i = wahlH * 4, v = h[wahlH], pr = S[i].prognose, tag = tagName(S[i].tag);
   svg.setAttribute("aria-label", `Strompreis je Stunde, ${tag}. Mit den Pfeiltasten wählst du eine Stunde.`);
   // Auswahl auch im Überblick zeigen, egal ob sie dort, in der Detailgrafik oder mit den Pfeiltasten getroffen wurde
@@ -173,14 +170,15 @@ function tagBild(p, h, st) {
   $$(".reihe").forEach((r) => r.setAttribute("aria-pressed", $(".an", r) !== null));
   $("#tagTitel").textContent = `${tag} im Detail`;
   $("#blass").textContent = S[i0 * 4].prognose ? "Alle Werte sind Prognose, der Strich zeigt die Spanne" : jh > i0 && jh < i0 + hh.length ? "blasse Balken: schon vorbei" : "";
-  $("#ablese").innerHTML = `<b>${ct(v)}</b><span>${S[i].h} bis ${S[i].h + 1} Uhr, ${WORT[GRUPPE[st(v)]]}<br>${pr ? `wahrscheinlich ${nf(lo[wahlH - i0], 0)} bis ${nf(hi[wahlH - i0], 0)} ct` : "fester Börsenpreis"}</span>`;
-  $("#tabelle").innerHTML = `<table><tr><th>Uhrzeit</th><th>ct/kWh</th><th>Spanne</th><th></th></tr>${hh.map((x, j) => `<tr><td>${j}–${j + 1}</td><td>${nf(x)}</td><td>${S[(i0 + j) * 4].prognose ? `${nf(lo[j], 0)}–${nf(hi[j], 0)}` : "fest"}</td><td>${WORT[GRUPPE[st(x)]]}</td></tr>`).join("")}</table>`;
+  $("#blau").hidden = !hh.some((_, j) => stundeImMinus(i0 + j));
+  $("#ablese").innerHTML = `<b>${ct(v)}</b><span>${S[i].h} bis ${S[i].h + 1} Uhr, ${WORT[wortNr(v)]}<br>${pr ? `wahrscheinlich ${nf(lo[wahlH - i0], 0)} bis ${nf(hi[wahlH - i0], 0)} ct` : stundeImMinus(wahlH) ? `fester Börsenpreis ${ct(R.mittel(D.boerse.slice(i, i + 4))).replace(" ", "\u00a0")}` : "fester Börsenpreis"}</span>`;
+  $("#tabelle").innerHTML = `<table><tr><th>Uhrzeit</th><th>ct/kWh</th><th>Spanne</th><th></th></tr>${hh.map((x, j) => `<tr><td>${j}–${j + 1}</td><td>${nf(x)}</td><td>${S[(i0 + j) * 4].prognose ? `${nf(lo[j], 0)}–${nf(hi[j], 0)}` : "fest"}</td><td>${WORT[wortNr(x)]}</td></tr>`).join("")}</table>`;
   const e = E(), T = [0, 1, 2, 3].map((j) => R.preisTeile(e, S[i + j], D.boerse[i + j])), m = (k) => R.mittel(T.map((t) => t[k])), stufe = [...new Set(T.map((t) => t.stufe))].filter(Boolean).join(" / ");
   const L2 = [["Börsenpreis" + (pr ? " (Prognose)" : ""), "boerse"], ["Aufschlag des Anbieters", "aufschlag"], ["Netzentgelt" + (stufe ? `, ${stufe}` : ""), "netz"], ["Konzessionsabgabe", "konzession"], ["Umlagen", "umlagen"], ["Stromsteuer", "steuer"], ["Mehrwertsteuer", "mwst"]].map(([n, k]) => [n, m(k)]), g = Math.max(...L2.map((x) => x[1]), 1);
   $("#teileTitel").textContent = `Woraus die ${ct(m("summe"))} bestehen`;
   $("#teileText").textContent = `${tag}, ${S[i].h} bis ${S[i].h + 1} Uhr, in ct/kWh`;
   $("#teile").innerHTML = L2.map(([n, x]) => `<div><dt>${esc(n)}</dt><dd>${nf(x, 2)}</dd><i style="width:${Math.max(0, (x / g) * 100)}%"></i></div>`).join("") + `<div class="summe"><dt>Endpreis</dt><dd>${nf(m("summe"), 2)}</dd></div>${e.modul === "1" || e.modul === "3" ? `<div><dt class="leise">Modul 1 bringt zusätzlich etwa ${nf(R.modul1Jahr(e, S[i].jahr), 0)} € im Jahr, unabhängig von der Uhrzeit.</dt></div>` : ""}`;
-  sonnenBild((k) => { wahlH = k; tagBild(p, h, st); });
+  sonnenBild((k) => { wahlH = k; tagBild(p, h, ton); });
 }
 /* Eigene Sonne am gewählten Tag: grau der Teil für Haushalt und Wärmepumpe, gelb der Rest. Die Auswahl gilt gemeinsam mit den Preisgrafiken. */
 function sonnenBild(waehle) {
@@ -523,7 +521,6 @@ function seiteAngaben() {
   auf ??= TEILE.find((t) => teilStatus(t)[1])?.id ?? "";
   seite.innerHTML = `<section class="kopf"><h1>Deine Angaben</h1><p id="fort"></p><div class="balken"><i id="fortB"></i></div><p class="klein" style="margin-top:14px">${A.verbunden() ? "Deine Angaben werden verschlüsselt mit deinen anderen Geräten abgeglichen." : "Deine Angaben bleiben auf diesem Gerät. Niemand sonst kann sie sehen."} <a href="#datenschutz">Mehr zum Datenschutz</a></p></section>
   <section class="innen">${TEILE.map((t, j) => `<details id="t-${t.id}" ${auf === t.id ? "open" : ""}><summary><h2>${esc(t.titel)}</h2><span></span></summary><div><p>${esc(t.text)}</p>${t.felder.map(feldHtml).join("")}<p style="margin-top:22px"><button type="button" class="knopf" data-weiter="${j}">${j < TEILE.length - 1 ? "Weiter zu " + esc(TEILE[j + 1].titel) : "Fertig, Preise ansehen"}</button></p></div></details>`).join("")}
-  <fieldset class="feld" id="farbe"><legend>Farbe für günstige Preise</legend><div class="wahl">${FARBEN.map(([k, n]) => radio("f-farbe", k, n, farbwahl(), `<em class="probe" data-farbe="${k}" aria-hidden="true"><i></i><i></i><i></i></em>`)).join("")}</div><p class="hilfe">Gilt für alle Grafiken${A.verbunden() ? " und auf allen verbundenen Geräten" : ""}. Teure Preise bleiben rot. Mit einer Rot-Grün-Schwäche ist Blau besser zu erkennen.</p></fieldset>
   ${geraeteHtml()}<div class="stapel" style="margin-top:26px"><button type="button" class="knopf zart" id="kopieren">Angaben kopieren</button> <button type="button" class="knopf zart" id="einfuegen" aria-expanded="false">Angaben einfügen</button> <button type="button" class="knopf zart" id="loeschen">Alle Angaben löschen</button>
   <div id="einfuegeFeld" hidden><label for="einText">Kopierte Angaben hier einfügen</label><textarea id="einText" placeholder="Meine Angaben für den Strom-Berater: …"></textarea><button type="button" class="knopf" id="einOk" style="margin-top:10px">Angaben übernehmen</button></div>
   <p class="klein" id="einInfo" role="status"></p><p class="klein leise">Mit „Angaben kopieren“ und „Angaben einfügen“ bringst du deine Werte ${A.SPEICHER ? "einmalig auf ein anderes Gerät, zum Beispiel für jemanden in deinem Haushalt. Fahrten und Akkustand sind nicht dabei." : "auf ein anderes Gerät. Fahrten und Akkustand gibst du dort neu ein."}</p></div></section>`;
@@ -566,7 +563,7 @@ async function klickGeraete(b) {
 }
 // Ein neuerer Stand von einem anderen Gerät
 function uebernimm(m, ts) {
-  const satz = $("#satz")?.value, y = scrollY; A.aufbauen(Z, m); Z.ts = ts; ablegen(); punkt(); faerben(); if (!D) return;
+  const satz = $("#satz")?.value, y = scrollY; A.aufbauen(Z, m); Z.ts = ts; ablegen(); punkt(); if (!D) return;
   stelleUhr(); if (ort() !== "auto" && !alt && Z.werte.auto !== "keins") { nachfuehren(); autoRechnung(); }
   zeigen(); scrollTo(0, y); if (satz && $("#satz")) { $("#satz").value = satz; $("#satz").dispatchEvent(new Event("input")); }
 }
@@ -585,7 +582,6 @@ const zahlAus = (s) => { const t = s.trim().replace(/\s/g, ""), x = Number(t.inc
 const NETZFELDER = ["netzInfo", "netzAP", "netzHT", "netzNT", "fenster", "quartale"];
 function eingabe(ev) {
   const el = ev.target, d = el.dataset, id = (el.id || "").replace(/^f-/, "");
-  if (el.name === "f-farbe") return setze("farbe", el.value);
   if (!el.closest("details")) return;
   if (d.fz) { const [j, n] = d.fz.split("."), l = structuredClone(Z.werte.fenster ?? R.BEISPIEL.fenster); l[j][n] = el.value; return setze("fenster", l); }
   if (d.q) return setze("quartale", $$("[data-q]:checked").map((x) => +x.dataset.q));
@@ -612,7 +608,7 @@ async function klickAngaben(ev) {
   if (b.id === "einfuegen") { const zu = !$("#einfuegeFeld").hidden; $("#einfuegeFeld").hidden = zu; b.setAttribute("aria-expanded", !zu); $("#einInfo").textContent = ""; if (!zu) $("#einText").focus(); }
   if (b.id === "einOk") {
     const w = pruefeAngaben($("#einText").value); if (!w) { $("#einInfo").textContent = "Darin habe ich keine Angaben gefunden. Tippe auf dem anderen Gerät auf „Angaben kopieren“ und füge den ganzen Text ein."; return; }
-    Z.werte = { ...w, ...(Z.werte.farbe && { farbe: Z.werte.farbe }) }; auf = ""; speichern(); seiteAngaben(); $("#einInfo").textContent = `${Object.keys(w).length} Angaben übernommen.`;
+    Z.werte = w; auf = ""; speichern(); seiteAngaben(); $("#einInfo").textContent = `${Object.keys(w).length} Angaben übernommen.`;
   }
   if (b.id === "loeschen") { if (Date.now() - sicherLoeschen > 5000) { sicherLoeschen = Date.now(); b.textContent = "Wirklich löschen? Noch einmal tippen"; setTimeout(() => { if (b.isConnected) b.textContent = "Alle Angaben löschen"; }, 5000); } else { const an = A.verbunden(); sicherLoeschen = 0; A.trenne(); Z = anfang(); umziehen(); auf = null; speichern(); seiteAngaben(); $("#einInfo").textContent = an ? "Alles auf diesem Gerät ist gelöscht, der Abgleich ist hier getrennt. Auf deinen anderen Geräten bleibt alles." : "Alles gelöscht."; } }
 }
