@@ -11,7 +11,7 @@ Web-App fürs iPhone: Strompreis-Prognose für die nächsten 5 Tage, umgerechnet
 3. Die App vom Home-Bildschirm öffnen und unter „Angaben“ die eigenen Werte eintragen.
 
 Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung. Auf Wunsch gleicht die App sie verschlüsselt zwischen mehreren Geräten ab.
-Jeder Preis hat eine feste Farbe: unter 30 ct grün, ab 30 ct gelb bis orange, ab 40 ct rot, ab 60 ct lila. Börsenpreise von 0 ct und darunter sind blau.
+Jeder Endpreis hat eine feste Farbe: unter 15 ct blau, ab 15 ct grün, ab 30 ct gelb bis orange, ab 40 ct rot, ab 60 ct lila.
 
 ## Aufbau
 
@@ -24,7 +24,7 @@ Jeder Preis hat eine feste Farbe: unter 30 ct grün, ab 30 ct gelb bis orange, a
 | `netzbetreiber.js` | Netzentgelte je Netzbetreiber und Jahr, erzeugt von `werkzeuge/netzbetreiber.py` |
 | `rechtliches.js` | Impressum und Datenschutzerklärung, ohne Kontaktdaten |
 | `abgleich.js` | Verschlüsselter Abgleich zwischen den eigenen Geräten |
-| `farben.js` | Feste Farbskala für Endpreise und negative Börsenpreise |
+| `farben.js` | Feste Farbskala für den Endpreis |
 | `sw.js` | Letzter Stand ohne Internet |
 | `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
 | `werkzeuge/gebiete.py` | Wetterpunkte für die Sonnenvorhersage je zweistelligem Postleitzahlgebiet |

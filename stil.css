@@ -6,9 +6,9 @@
 /* Farben mit Bedeutung sind in hell und dunkel gleich, damit zwei Geräte dasselbe zeigen */
 --s2:#2a9a4b;--billig:#2a9a4b;--prog:#d4581a;--s1:#8b9aa1;--s0:#d23a3b;--normal:#8b9aa1;--teuer:#d23a3b;--sonne:#d39a00;--speicher:#7d62b5}
 .legende i.streifen{background:repeating-linear-gradient(45deg,var(--bg) 0 2px,var(--sonne) 2px 5px)}
-.leiter{display:flex;gap:26px;margin:14px 0 0;padding-inline:12px 14px;max-width:620px;font-size:13px;color:var(--leise)}.skala2{flex:1;position:relative;height:52px}.skala2:first-child{flex:none;width:clamp(56px,20vw,110px)}.skala2 div{height:16px;border-radius:5px}
-.skala2 em{position:absolute;top:19px;transform:translateX(-50%);font-style:normal}.skala2 u{position:absolute;top:36px;right:0;text-decoration:none;white-space:nowrap}.skala2:first-child u{right:auto;left:50%;transform:translateX(-50%)}
-@media(max-width:360px){.skala2:last-child em:nth-of-type(2n){display:none}}
+.farbskala{position:relative;height:52px;margin:14px 14px 0 12px;max-width:594px;font-size:13px;color:var(--leise)}.farbskala div{height:16px;border-radius:5px}
+.farbskala em{position:absolute;top:19px;transform:translateX(-50%);font-style:normal}.farbskala u{position:absolute;top:36px;right:0;text-decoration:none}
+@media(max-width:360px){.farbskala .neben{display:none}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{height:100%;-webkit-text-size-adjust:100%}
