@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
   schedule:            # Gerechnet wird um 4:00, 13:30 und 14:30 Uhr deutscher Zeit, siehe werkzeuge/faellig.py.
     # GitHub startet geplante Läufe oft bis zu einer Stunde später. Deshalb wird öfter nachgesehen, ob einer fällig ist.
-    - cron: "7,22,37,52 3-5,12-17 * * *"
+    # Abends geht es nur noch um Börsenpreise für morgen, die SMARD verspätet veröffentlicht, zum Beispiel an Feiertagen.
+    - cron: "7,22,37,52 3-5,12-21 * * *"
       timezone: "Europe/Berlin"
 
 permissions: {}
