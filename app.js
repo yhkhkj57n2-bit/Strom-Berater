@@ -117,11 +117,11 @@ function wischenKarte(karte, fn) {
 /* ---------- Seite Preise ---------- */
 const uhrText = () => { const z = R.ortszeit(jetztSek); return `${WT[z.wt]} ${datum(z.tag)}, ${uhrzeit(jetztSek)} Uhr`; };
 function seitePreise() {
-  const e = E(), p = preis(), h = stundenMittel(p), ton = (k) => preisFarbe(h[k]), jh = jetztI >> 2, jetzt = p[jetztI], wort = wortNr(h[jh]);
+  const e = E(), p = preis(), h = stundenMittel(p), ton = (k) => preisFarbe(h[k]), jh = jetztI >> 2, jetzt = p[jetztI], wort = WORT[wortNr(jetzt)];      // das Wort gilt für den Preis, der darüber steht, nicht für das Mittel der Stunde
   const b = R.bestesFenster(p, 12, { von: jetztI }), bm = b.k / 12, diff = jetzt - bm;
   if (wahlH < 0 || wahlH >= h.length) wahlH = jh;
   seite.innerHTML = `<section class="kopf"><p>Dein Endpreis jetzt, <span id="uhr">${uhrText()}</span></p><div class="gross">${nf(jetzt)}<small>ct/kWh</small></div>
-  <h1>Strom ist gerade ${["kostenlos", "günstig", "mittelteuer", "teuer"][wort]}.</h1>
+  <h1>${wort === "akzeptabel" ? "Der Preis" : "Strom"} ist gerade ${wort}.</h1>
   <p>${diff > 0.5 ? `Am günstigsten wird es ${mitten(spanne(b.a, b.a + 12))}. Dann kostet die Kilowattstunde ${ct(bm)}, also ${ct(diff)} weniger als jetzt (${prognoseSatz(b.a)}).` : `Günstiger wird es in den nächsten Tagen kaum noch. Große Verbraucher kannst du jetzt starten.`}</p>${hinweise()}</section>
   ${e.tarif === "fest" ? tarifVergleich(e, h, jh) : ""}
   <section class="innen"><h2>Die nächsten Tage auf einen Blick</h2><p class="leise klein" style="margin:6px 0 14px">Jedes Feld ist eine Stunde. <span class="mitFinger">Wische darüber oder tippe eine Stunde an.</span><span class="mitMaus">Fahr mit der Maus darüber. Ein Klick hält die Stunde fest.</span></p>
@@ -132,7 +132,7 @@ function seitePreise() {
   <div class="farbskala" role="img" aria-label="Farbskala für den Endpreis: bis 0 Cent blau, darüber über Türkis zu Grün, ab 30 Cent gelb bis orange, ab 40 Cent rot, ab 60 Cent lila."><div style="background:${SKALA.bild}"></div>${SKALA.marken.map((g, i) => `<em style="left:${(100 * i) / (SKALA.marken.length - 1)}%">${String(g).replace("-", "−")}</em>`).join("")}<u>Endpreis in ct/kWh</u></div>
   <div class="legende"><span><i class="zwahl"></i>ausgewählt&ensp; <i class="zjetzt"></i>jetzt</span></div></section>
   <section class="innen zwei"><div><h2 id="tagTitel"></h2><div class="ablese fest" id="ablese" aria-live="polite"></div><svg class="bild" id="tagBild" tabindex="0" role="img"></svg>
-  <div class="legende woerter">${["kostenlos, bis 0 ct", "günstig, unter 30 ct", "mittel, unter 40 ct", "teuer, ab 40 ct"].map((w, i) => `<span${i ? "" : ' id="blau"'}><i style="background:${WORTBILD[i]}"></i>${w}</span>`).join("")}<span id="blass"></span></div></div>
+  <div class="legende woerter">${["bis 0", "bis 25", "bis 31", "ab 31", "ab 40"].map((w, i) => `<span${i ? "" : ' id="blau"'}><i style="background:${WORTBILD[i]}"></i>${WORT[i]}, ${w} ct</span>`).join("")}<span id="blass"></span></div></div>
   <div><h2 id="teileTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="teileText"></p><dl class="teile eng" id="teile"></dl></div></section>
   ${sonne() ? `<section class="innen" id="sonneTeil"><h2 id="sonneTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="sonneSumme"></p><div class="ablese fest" id="sonneAblese" aria-live="polite"></div><svg class="bild" id="sonneBild" role="img"></svg>
   <div class="legende woerter"><span><span><i style="background:var(--sonne)"></i></span>übrig, zum Beispiel fürs Auto</span>${sonne().stand ? `<span><span><i style="background:var(--speicher)"></i></span>in den Speicher${E().speicherZuerst === "auto" ? ", wenn das Auto nicht lädt" : ""}</span>` : ""}<span><span><i style="background:var(--normal)"></i></span>${sonne().wp.some((x) => x) ? "brauchen Haushalt und Wärmepumpe" : "braucht der Haushalt"}</span><span id="sonneGratis" hidden><span><i class="streifen"></i></span><span></span></span></div></section>` : ""}

@@ -26,8 +26,9 @@ test("Kostenlos, unter 30 und über 40 ct sind auseinanderzuhalten, billiger ist
   for (const [von, bis] of [[-40, 0], [14, 30]]) for (let x = von; x < bis; x += 2) assert.ok(hell(x) < hell(x + 2), x + " ct ist dunkler als " + (x + 2));
 });
 
-test("Wörter wechseln bei 0, 30 und 40 ct, es zählt der angezeigte Preis", () => {
-  assert.deepEqual([-39, 0, 0.04, 0.06, 15, 29.94, 29.96, 39.9, 40, 131].map((x) => WORT[wortNr(x)]), ["kostenlos", "kostenlos", "kostenlos", "günstig", "günstig", "günstig", "mittel", "mittel", "teuer", "teuer"]);
+test("Wörter: günstig bis 25, akzeptabel bis 31, teuer ab 31, sehr teuer ab 40 ct, es zählt der angezeigte Preis", () => {
+  const soll = { kostenlos: [-39, 0, 0.04], günstig: [0.06, 15, 25, 25.04], akzeptabel: [25.06, 28, 30.94], teuer: [30.96, 31, 31.5, 39.94], "sehr teuer": [39.96, 40, 131] };
+  for (const [wort, preise] of Object.entries(soll)) for (const x of preise) assert.equal(WORT[wortNr(x)], wort, x + " ct");
 });
 
 test("Die Legende hat keine Lücke, jede Marke steht bei ihrer Farbe", () => {
@@ -36,5 +37,5 @@ test("Die Legende hat keine Lücke, jede Marke steht bei ihrer Farbe", () => {
   SKALA.marken.forEach((m, i) => assert.equal(s.find((x) => Math.abs(x[1] - (100 * i) / n) < 0.01)[0], f(m), m + " ct"));
   assert.deepEqual(SKALA.marken.slice(1, 8), [0, 10, 20, 30, 40, 50, 60]);      // gleichmäßige Zehnerschritte, damit Grün so breit ist wie sein Preisbereich
   assert.equal(WORTBILD.length, WORT.length);
-  WORTBILD.forEach((b, i) => { const [von, bis] = [[-40, 0], [9, 28.5], [31, 38], [41, 80]][i], x = stufen(b); assert.equal(x[0][0], f(von)); assert.equal(x.at(-1)[0], f(bis)); assert.equal(wortNr(von), i); assert.equal(wortNr(bis), i); });
+  WORTBILD.forEach((b, i) => { const [von, bis] = [[-40, 0], [9, 25], [25.1, 30.9], [31, 38], [41, 80]][i], x = stufen(b); assert.equal(x[0][0], f(von)); assert.equal(x.at(-1)[0], f(bis)); assert.equal(wortNr(von), i); assert.equal(wortNr(bis), i); });
 });

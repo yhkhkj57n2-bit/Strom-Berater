@@ -12,6 +12,7 @@ Web-App fürs iPhone: Strompreis-Prognose für die nächsten 5 Tage, umgerechnet
 
 Die Angaben bleiben auf dem Gerät. Es gibt keine Anmeldung. Auf Wunsch gleicht die App sie verschlüsselt zwischen mehreren Geräten ab.
 Jeder Endpreis hat eine feste Farbe: bis 0 ct blau, darüber über Türkis zu Grün, ab 30 ct gelb bis orange, ab 40 ct rot, ab 60 ct lila. Die Übergänge sind fließend.
+In Worten heißt das: bis 0 ct kostenlos, bis 25 ct günstig, bis 31 ct akzeptabel, ab 31 ct teuer, ab 40 ct sehr teuer.
 
 ## Aufbau
 
