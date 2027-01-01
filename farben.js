@@ -1,12 +1,11 @@
 // Feste Preisfarben: Derselbe Endpreis hat an jedem Tag dieselbe Farbe.
-// Eine Skala ohne Lücke: Blau (sehr günstig), Grün (ab 15 ct), Gelb (ab 30 ct), Rot (ab 40 ct), Lila (ab 60 ct bis über 1 €).
-// 15 ct ist ungefähr der Endpreis, bei dem der Börsenpreis ins Minus geht. Je nach Netzentgelt liegt er 2027 meist bei 14 bis 17 ct.
-export const GRENZEN = [15, 30, 40], WORT = ["sehr günstig", "günstig", "mittel", "teuer"];
-const RUND = 0.05, KANTE = GRENZEN[0] - RUND;      // Was als 15,0 ct angezeigt wird, zählt schon als 15
+// Eine durchgängige Skala, an der drei Dinge zu erkennen sind: kostenlos oder negativ (Blau, bis 0 ct), unter 30 ct (Grün) und über 40 ct (Rot).
+// Dazwischen liegt Gelb bis Orange, sehr hohe Preise gehen ab 60 ct in Lila über. Türkis ist nur der Übergang zwischen etwa 3 und 9 ct.
+const GRENZEN = [0.1, 30, 40]; export const WORT = ["kostenlos", "günstig", "mittel", "teuer"];
+const RUND = 0.05;      // Es zählt der angezeigte Preis: 0,0 ct ist noch kostenlos, 30,0 ct schon mittel
 export const wortNr = (endpreis) => GRENZEN.filter((g) => endpreis >= g - RUND).length;
-// Zwischen Hellblau und Dunkelgrün gibt es keinen Übergang, sonst entstünde ein Farbton, der zu keinem von beiden gehört
-const TOENE = [[-40, "#00388a"], [-15, "#004fb4"], [0, "#0068d8"], [7, "#2086f0"], [11.5, "#52a8fa"], [KANTE - 1e-6, "#93cffd"],
-  [KANTE, "#00522a"], [20, "#0f7a3a"], [25, "#5cb45a"], [29.2, "#b5db7a"], [30, "#f4e257"], [33, "#fcc62f"], [37, "#f58a1b"], [40, "#dc3b2b"], [50, "#b3122f"], [60, "#ab1263"], [80, "#8f1a8c"], [100, "#5a0c5c"], [130, "#2a052c"]];
+const TOENE = [[-40, "#03398b"], [-7, "#0054bd"], [0, "#0165d2"], [3.7, "#0191c8"], [7.5, "#0daaa1"], [11.5, "#00a65a"], [15, "#1aa441"], [19.5, "#37af43"], [26, "#6dcb5e"], [28.8, "#99d76a"],
+  [30.2, "#dce15b"], [31, "#f8df52"], [36, "#ffb03a"], [38, "#f9871a"], [39.6, "#e84c28"], [41, "#db372d"], [50, "#b3122f"], [60, "#ab1263"], [80, "#8f1a8c"], [100, "#5a0c5c"], [130, "#2a052c"]];
 
 // Zwischentöne im Farbraum OKLab, damit sie so gleichmäßig wirken, wie der Preis steigt
 const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), gamma = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
@@ -26,15 +25,11 @@ export function preisFarbe(endpreis) {
   const [x0, a] = LAB[k - 1], [x1, b] = LAB[k], t = (endpreis - x0) / (x1 - x0); return nachHex(a.map((v, i) => v + (b[i] - v) * t));
 }
 
-// Farbleiste mit gleich breiten Abschnitten zwischen den Marken. Sonst bliebe für 20 bis 40 ct kaum Platz.
+// Farbleiste mit gleich breiten Abschnitten zwischen den Marken, je 20 Farbpunkte
 function verlauf(marken) {
-  const n = marken.length - 1, s = [];
-  for (let k = 0; k < n; k++) for (let i = 0; i <= 8; i++) {
-    const x = marken[k] + (i / 8) * (marken[k + 1] - marken[k]), blau = i === 8 && marken[k + 1] === GRENZEN[0];      // links der Kante endet das Blau
-    s.push(`${preisFarbe(blau ? KANTE - 0.01 : x)} ${+((100 * (k + i / 8)) / n).toFixed(2)}%`);
-  }
-  return `linear-gradient(90deg,${s.join(",")})`;
+  const n = marken.length - 1, ton = (i) => { const k = Math.min(n - 1, Math.floor(i / 20)); return preisFarbe(marken[k] + (i / 20 - k) * (marken[k + 1] - marken[k])); };
+  return `linear-gradient(90deg,${Array.from({ length: 20 * n + 1 }, (_, i) => `${ton(i)} ${+((5 * i) / n).toFixed(2)}%`).join(",")})`;
 }
-const MARKEN = [-40, -20, 0, 15, 20, 25, 30, 35, 40, 50, 60, 80, 100];
-export const SKALA = { marken: MARKEN, neben: [-20, 20, 25, 35, 50, 80], bild: verlauf(MARKEN) };      // neben: entfällt auf sehr schmalen Handys
-export const WORTBILD = [[-20, 14.9], [16, 29.9], [30, 39.9], [40, 80]].map(verlauf);
+const MARKEN = [-40, 0, 10, 20, 30, 40, 50, 60, 80, 100];
+export const SKALA = { marken: MARKEN, bild: verlauf(MARKEN) };
+export const WORTBILD = [[-40, 0], [9, 28.5], [31, 38], [41, 80]].map(verlauf);
