@@ -1,12 +1,11 @@
 // Feste Preisfarben: Derselbe Endpreis hat an jedem Tag dieselbe Farbe.
-// Eine durchgängige Skala, an der drei Dinge zu erkennen sind: kostenlos oder negativ (Blau, bis 0 ct), unter 30 ct (Grün) und über 40 ct (Rot).
-// Dazwischen liegt Gelb bis Orange, sehr hohe Preise gehen ab 60 ct in Lila über. Türkis ist nur der Übergang zwischen etwa 3 und 9 ct.
-// Die Wörter dazu: günstig bis 25 ct, akzeptabel bis 31 ct, ab 31 ct teuer, ab 40 ct sehr teuer.
-const GRENZEN = [0.1, 25.1, 31, 40]; export const WORT = ["kostenlos", "günstig", "akzeptabel", "teuer", "sehr teuer"];
+// Farbe und Wort gehören zusammen: kostenlos (Blau, bis 0 ct), sehr günstig (Türkis bis Grün, bis 12,5 ct), günstig (Grün, bis 25 ct),
+// akzeptabel (Gelb, bis 31 ct), teuer (Orange, ab 31 ct) und sehr teuer (Rot, ab 40 ct, ab 60 ct in Lila). Die Übergänge sind fließend.
+const GRENZEN = [0.1, 12.6, 25.1, 31, 40]; export const WORT = ["kostenlos", "sehr günstig", "günstig", "akzeptabel", "teuer", "sehr teuer"];
 const RUND = 0.05;      // Es zählt der angezeigte Preis: 0,0 ct ist noch kostenlos, 25,0 ct noch günstig, 31,0 ct schon teuer
 export const wortNr = (endpreis) => GRENZEN.filter((g) => endpreis >= g - RUND).length;
-const TOENE = [[-40, "#03398b"], [-7, "#0054bd"], [0, "#0165d2"], [3.7, "#0191c8"], [7.5, "#0daaa1"], [11.5, "#00a65a"], [15, "#1aa441"], [19.5, "#37af43"], [26, "#6dcb5e"], [28.8, "#99d76a"],
-  [30.2, "#dce15b"], [31, "#f8df52"], [36, "#ffb03a"], [38, "#f9871a"], [39.6, "#e84c28"], [41, "#db372d"], [50, "#b3122f"], [60, "#ab1263"], [80, "#8f1a8c"], [100, "#5a0c5c"], [130, "#2a052c"]];
+const TOENE = [[-40, "#03398b"], [-7, "#0054bd"], [0, "#0165d2"], [3.7, "#0191c8"], [7.5, "#0daaa1"], [11.5, "#00a65a"], [15, "#1aa441"], [19, "#40b446"], [24, "#7fd061"], [28, "#dde654"],
+  [29, "#eee650"], [30.8, "#ffd844"], [31.5, "#ffcd4b"], [37, "#fa861a"], [39.6, "#e84f28"], [41, "#db372d"], [50, "#b3122f"], [60, "#ab1263"], [80, "#8f1a8c"], [100, "#5a0c5c"], [130, "#2a052c"]];
 
 // Zwischentöne im Farbraum OKLab, damit sie so gleichmäßig wirken, wie der Preis steigt
 const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4), gamma = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
@@ -33,4 +32,4 @@ function verlauf(marken) {
 }
 const MARKEN = [-40, 0, 10, 20, 30, 40, 50, 60, 80, 100];
 export const SKALA = { marken: MARKEN, bild: verlauf(MARKEN) };
-export const WORTBILD = [[-40, 0], [9, 25], [25.1, 30.9], [31, 38], [41, 80]].map(verlauf);
+export const WORTBILD = [[-40, 0], [1, 12.5], [12.6, 25], [25.1, 30.9], [31, 38], [41, 80]].map(verlauf);
