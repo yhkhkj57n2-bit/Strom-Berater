@@ -25,7 +25,7 @@ const ablegen = () => { try { localStorage.setItem(PLATZ, JSON.stringify(Z)); } 
 function speichern() { Z.ts = Date.now(); A.geaendert(); ablegen(); punkt(); }
 
 /* ---------- Daten ---------- */
-let D, S, N, ARCHIV = null, jetztI, jetztSek, alt = false, neuer = false, wahlH = 0;
+let D, S, N, ARCHIV = null, jetztI, jetztSek, alt = false, fehlt = [], wahlH = 0;
 const gemerkt = new Map();
 const E = () => R.mitBeispiel(Z.werte);
 function preis(geraet = "", reihe = "boerse") {
@@ -51,8 +51,10 @@ function speicherWert(reihe = "boerse") {
 function ladepreis(reihe) { const e = E(), p = preis("auto", reihe), s = sonneAuto(); return s ? X.mischpreis(p, s.rest, ladeKW(e), e.einspeisung, umsonst(reihe), s.netz, speicherWert(reihe)) : p; }
 function stelleUhr() {
   const n = Date.now() / 1000, ende = D.start + S.length * D.schritt;
-  alt = n >= ende - 86400 || n < D.start; jetztSek = alt ? D.stand : n; neuer = !alt && n >= D.prognoseAb - 11 * 3600;
+  alt = n >= ende - 86400 || n < D.start; jetztSek = alt ? D.stand : n;
   jetztI = Math.floor((jetztSek - D.start) / D.schritt);
+  // Tage ohne Börsenpreise, obwohl es sie schon geben müsste: heute immer, morgen ab 13 Uhr
+  fehlt = alt ? [] : [heute(), ...(S[jetztI].h >= 13 ? [morgen()] : [])].filter((t) => S.some((s) => s.tag === t && s.prognose));
 }
 const heute = () => S[jetztI].tag, nachbar = (n) => { const d = new Date(heute() + "T12:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }, morgen = () => nachbar(1);
 const hm = (i) => (i >= N ? "24:00" : `${String(S[i].h).padStart(2, "0")}:${String(S[i].min % 60).padStart(2, "0")}`);
@@ -73,7 +75,8 @@ function punkt() { $("#punkt").hidden = offen() === 0; }
 function hinweise() {
   let h = "";
   if (alt) h += `<div class="hinweis"><b>Diese Vorschau ist abgelaufen</b><p>Sie zeigt den Stand vom ${datum(R.ortszeit(D.stand).tag)} Prüfe die Internetverbindung oder öffne die App später noch einmal.</p></div>`;
-  else if (neuer) h += `<div class="hinweis"><b>Die Börsenpreise für morgen fehlen noch</b><p>Sie kommen meist zwischen 13:15 und 14:30 Uhr. Bis dahin siehst du für morgen die Prognose.</p></div>`;
+  else if (fehlt.includes(heute())) h += `<div class="hinweis"><b>Die Börsenpreise für heute${fehlt.length > 1 ? " und morgen" : ""} fehlen noch</b><p>${jetztSek - D.stand > 20 * 3600 ? `Diese Vorschau ist vom ${datum(R.ortszeit(D.stand).tag)} Prüfe die Internetverbindung oder öffne die App später noch einmal.` : "Die Datenquellen der App haben sie noch nicht geliefert."} Bis dahin siehst du die Prognose. Den genauen Preis kennt dein Stromanbieter.</p></div>`;
+  else if (fehlt.length) h += `<div class="hinweis"><b>Die Börsenpreise für morgen fehlen noch</b><p>Sie kommen meist zwischen 13:15 und 14:30 Uhr. Bis dahin siehst du für morgen die Prognose.</p></div>`;
   const o = offen();
   if (o) h += `<div class="hinweis"><b>Noch ${o === 1 ? "fehlt 1 Angabe" : `fehlen ${o} Angaben`}</b><p>Solange rechnet die App mit Beispielwerten.</p><a class="knopf" href="#angaben">Angaben machen</a></div>`;
   return h;
@@ -118,11 +121,11 @@ function wischenKarte(karte, fn) {
 const uhrText = () => { const z = R.ortszeit(jetztSek); return `${WT[z.wt]} ${datum(z.tag)}, ${uhrzeit(jetztSek)} Uhr`; };
 function seitePreise() {
   const e = E(), p = preis(), h = stundenMittel(p), ton = (k) => preisFarbe(h[k]), jh = jetztI >> 2, jetzt = p[jetztI], wort = WORT[wortNr(jetzt)];      // das Wort gilt für den Preis, der darüber steht, nicht für das Mittel der Stunde
-  const b = R.bestesFenster(p, 12, { von: jetztI }), bm = b.k / 12, diff = jetzt - bm;
+  const b = R.bestesFenster(p, 12, { von: jetztI }), bm = b.k / 12, diff = jetzt - bm, pr = S[jetztI].prognose;
   if (wahlH < 0 || wahlH >= h.length) wahlH = jh;
-  seite.innerHTML = `<section class="kopf"><p>Dein Endpreis jetzt, <span id="uhr">${uhrText()}</span></p><div class="gross">${nf(jetzt)}<small>ct/kWh</small></div>
-  <h1>${wort === "akzeptabel" ? "Der Preis" : "Strom"} ist gerade ${wort}.</h1>
-  <p>${diff > 0.5 ? `Am günstigsten wird es ${mitten(spanne(b.a, b.a + 12))}. Dann kostet die Kilowattstunde ${ct(bm)}, also ${ct(diff)} weniger als jetzt (${prognoseSatz(b.a)}).` : `Günstiger wird es in den nächsten Tagen kaum noch. Große Verbraucher kannst du jetzt starten.`}</p>${hinweise()}</section>
+  seite.innerHTML = `<section class="kopf"><p>${pr ? "Endpreis laut Prognose" : "Dein Endpreis jetzt"}, <span id="uhr">${uhrText()}</span></p><div class="gross">${nf(jetzt)}<small>ct/kWh</small></div>
+  <h1>${wort === "akzeptabel" ? "Der Preis" : "Strom"} ist gerade ${pr ? "wahrscheinlich " : ""}${wort}.</h1>
+  <p>${pr ? `Fest steht er noch nicht, wahrscheinlich sind es ${nf(preis("", "tief")[jetztI], 0)} bis ${nf(preis("", "hoch")[jetztI], 0)} ct. ` : ""}${diff > 0.5 ? `Am günstigsten wird es ${mitten(spanne(b.a, b.a + 12))}. Dann kostet die Kilowattstunde ${ct(bm)}, also ${ct(diff)} weniger als jetzt (${prognoseSatz(b.a)}).` : `Günstiger wird es in den nächsten Tagen kaum noch. Große Verbraucher kannst du jetzt starten.`}</p>${hinweise()}</section>
   ${e.tarif === "fest" ? tarifVergleich(e, h, jh) : ""}
   <section class="innen"><h2>Die nächsten Tage auf einen Blick</h2><p class="leise klein" style="margin:6px 0 14px">Jedes Feld ist eine Stunde. <span class="mitFinger">Wische darüber oder tippe eine Stunde an.</span><span class="mitMaus">Fahr mit der Maus darüber. Ein Klick hält die Stunde fest.</span></p>
   <div class="karte">${tage().map((t) => {
@@ -137,7 +140,7 @@ function seitePreise() {
   ${sonne() ? `<section class="innen" id="sonneTeil"><h2 id="sonneTitel"></h2><p class="leise klein" style="margin:6px 0 14px" id="sonneSumme"></p><div class="ablese fest" id="sonneAblese" aria-live="polite"></div><svg class="bild" id="sonneBild" role="img"></svg>
   <div class="legende woerter"><span><span><i style="background:var(--sonne)"></i></span>übrig, zum Beispiel fürs Auto</span>${sonne().stand ? `<span><span><i style="background:var(--speicher)"></i></span>in den Speicher${E().speicherZuerst === "auto" ? ", wenn das Auto nicht lädt" : ""}</span>` : ""}<span><span><i style="background:var(--normal)"></i></span>${sonne().wp.some((x) => x) ? "brauchen Haushalt und Wärmepumpe" : "braucht der Haushalt"}</span><span id="sonneGratis" hidden><span><i class="streifen"></i></span><span></span></span></div></section>` : ""}
   <section class="innen"><details><summary><b>Alle Werte des Tages</b></summary><div class="scroll" id="tabelle"></div></details></section>
-  <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0). Wetter: Deutscher Wetterdienst über Bright Sky. Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung dynamic_energy_fees (MIT-Lizenz). Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
+  <section class="innen klein leise"><p>Börsenpreise: Bundesnetzagentur | SMARD.de (CC BY 4.0), zum Teil über Energy-Charts.info. Wetter: Deutscher Wetterdienst über Bright Sky. Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung dynamic_energy_fees (MIT-Lizenz). Prognosen und alle anderen Angaben ohne Gewähr.</p></section>`;
   const male = () => tagBild(p, h, ton);
   wischenKarte($(".karte"), (k) => { wahlH = k; male(); });
   $("#tagBild").onkeydown = (ev) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[ev.key]; if (d) { ev.preventDefault(); wahlH = Math.max(0, Math.min(h.length - 1, wahlH + d)); male(); } };
@@ -245,8 +248,8 @@ function autoRechnung() {
   const lauf = alle.filter((f) => f.ziel == null && f.von <= jetztSek).map((f) => ({ ...f, rest: (anteil(e, f) * (f.bis - jetztSek)) / (f.bis - f.von) })), soc = Math.max(0, Z.fahrt.soc - lauf.reduce((s, f) => s + f.rest, 0));
   const o = { soc, fahrten: alle, weise: Z.fahrt.weise, jetzt: jetztI, temp: temp(), erlaubt }, r = R.fahrtenplan(e, p, o);
   // Alternative nur mit schon feststehenden Börsenpreisen, falls die erste Ladung auf der Prognose beruht
-  const fest = S.findIndex((s) => s.prognose), erst = r.abschnitte?.find((a) => a.stuecke.length), j = r.abschnitte?.indexOf(erst);
-  r.sicher = j === 0 && fest > jetztI && erst.stuecke.some((x) => S[x.i].prognose) ? R.fahrtenplan(e, p, { ...o, erlaubtErster: (i) => i < fest && erlaubt(i) }) : null;
+  const erst = r.abschnitte?.find((a) => a.stuecke.length), j = r.abschnitte?.indexOf(erst);
+  r.sicher = j === 0 && S.slice(jetztI).some((s) => !s.prognose) && erst.stuecke.some((x) => S[x.i].prognose) ? R.fahrtenplan(e, p, { ...o, erlaubtErster: (i) => !S[i].prognose && erlaubt(i) }) : null;
   if (!alt) {      // für nachfuehren()
     Z.plan = r.abschnitte ? r.stuecke.map((x) => [D.start + x.i * D.schritt, Math.round(((x.kwh * (1 - e.verlust / 100)) / e.akku) * 1e5) / 1e3]) : null;
     alle.forEach((f) => { if (f.ziel == null) Z.fahrten[f.nr].p = Math.round(anteil(e, f) * 100) / 100; }); ablegen();

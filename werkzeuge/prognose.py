@@ -3,13 +3,15 @@
 Aufruf:  python werkzeuge/prognose.py                    neue Vorschau, Prognosen ins Archiv legen
          python werkzeuge/prognose.py --rueckblick 60    zusaetzlich 60 vergangene Tage nachrechnen
 Braucht: pandas, numpy, scikit-learn
-Quellen: smard.de, ersatzweise energy-charts.info (Bundesnetzagentur | SMARD.de, CC BY 4.0), Deutscher Wetterdienst ueber Bright Sky,
+Quellen: smard.de und energy-charts.info (boerse.py), Deutscher Wetterdienst ueber Bright Sky,
          fuer den Rueckblick alte Wettervorhersagen von Open-Meteo (CC BY 4.0)
 """
-import datetime as dt, json, os, pathlib, sys, time, urllib.request
+import datetime as dt, json, os, pathlib, sys, time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np, pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
+import boerse
+from boerse import hole
 from gebiete import GEBIETE
 
 ZIEL = pathlib.Path(__file__).resolve().parent.parent / "daten" / "preise.json"
@@ -27,17 +29,6 @@ NACHBARN = {"nordwest": ["nord", "west"], "mitte": ["ost", "west", "sued"]}     
 SPANNE_BASIS, SPANNE_JE_TAG = 28.0, 7.0          # EUR/MWh
 
 
-def hole(url, versuche=3):
-    for i in range(versuche):
-        try:
-            with urllib.request.urlopen(url, timeout=20) as r:
-                return json.load(r)
-        except Exception:
-            if i == versuche - 1:
-                raise
-            time.sleep(2 ** (i + 1))
-
-
 def zeitbloecke(von, bis, tage=92):
     while von <= bis:
         ende = min(von + dt.timedelta(days=tage - 1), bis)
@@ -45,40 +36,29 @@ def zeitbloecke(von, bis, tage=92):
         von = ende + dt.timedelta(days=1)
 
 
-def preise_energy_charts(von, bis):
-    """Ersatzquelle mit denselben Preisen."""
-    teile = []
-    for a, b in zeitbloecke(von, bis):
-        j = hole(f"https://api.energy-charts.info/price?bzn=DE-LU&start={a}&end={b}")
-        teile.append(pd.Series(j["price"], index=pd.to_datetime(j["unix_seconds"], unit="s", utc=True), dtype=float))
-    return pd.concat(teile)
+def eigene_preise():
+    """Was fruehere Laeufe schon wussten: aeltere Tage je Stunde aus dem Archiv, heute und morgen je Viertelstunde aus der letzten Vorschau."""
+    punkte = {}
+    if ARCHIV.exists():
+        for tag, z in json.loads(ARCHIV.read_text())["tage"].items():
+            punkte |= {int(boerse.um(dt.date.fromisoformat(tag), f"{h:02}:00").timestamp()): ct * 10 for h, ct in enumerate(z.get("ist") or []) if ct is not None}
+    if ZIEL.exists():
+        d = json.loads(ZIEL.read_text())
+        punkte |= {d["start"] + i * d["schritt"]: p * 10 for i, (p, t, h) in enumerate(zip(d["boerse"], d["tief"], d["hoch"])) if t == h}
+    return punkte
 
 
-def preise_smard(von, bis):
-    """Originalquelle der Bundesnetzagentur, in Wochendateien."""
-    basis = "https://www.smard.de/app/chart_data/4169/DE-LU/"
-    a, b = (pd.Timestamp(x, tz=TZ).timestamp() * 1000 for x in (von, bis + dt.timedelta(days=1)))
-    wochen = [t for t in hole(f"{basis}index_quarterhour.json")["timestamps"] if a - 8 * 86400_000 < t < b]
-    with ThreadPoolExecutor(5) as pool:
-        reihen = pool.map(lambda t: hole(f"{basis}4169_DE-LU_quarterhour_{t}.json")["series"], wochen)
-    punkte = [(t, p) for r in reihen for t, p in r if p is not None and a <= t < b]
-    return pd.Series([p for _, p in punkte], index=pd.to_datetime([t for t, _ in punkte], unit="ms", utc=True), dtype=float)
+def lade_preise(von, jetzt):
+    punkte = boerse.lade(von, jetzt, eigene_preise() | boerse.gefunden())
+    if not punkte:
+        raise SystemExit("Keine Preisquelle erreichbar, die Daten bleiben unveraendert")
+    return pd.Series(list(punkte.values()), index=pd.to_datetime(list(punkte), unit="s", utc=True), dtype=float).sort_index()
 
 
-def lade_preise(von, bis):
-    for quelle in (preise_smard, preise_energy_charts):
-        try:
-            s = quelle(von, bis).dropna().sort_index()
-        except Exception as fehler:
-            print(quelle.__name__, "nicht erreichbar:", fehler)
-            continue
-        s = s[~s.index.duplicated()]
-        # Nur vollstaendige Tage: ein halb gelieferter letzter Tag gilt als noch unbekannt
-        letzter = s.index[-1].tz_convert(TZ)
-        if letzter + pd.Timedelta(minutes=15) < letzter.normalize() + pd.DateOffset(days=1):
-            s = s[s.index < letzter.normalize()]
-        return s
-    raise SystemExit("Keine Preisquelle erreichbar, die Daten bleiben unveraendert")
+def feste_preise(preise, raster):
+    """Die schon veroeffentlichten Preise im Zeitraum der Vorschau. Ein halb gelieferter Tag gilt als unbekannt."""
+    p = preise.reindex(raster)
+    return p.where(p.notna().groupby(raster.tz_convert(TZ).date).transform("all"))
 
 
 def lade_wetter(von, bis):
@@ -276,7 +256,7 @@ def pflege_archiv(stunde, wetter, X, y, vorschau, prognose_ab, heute, rueckblick
     for k in VORLAUF:
         a, b = tag_grenzen(heute.date() + dt.timedelta(days=k))
         t = vorschau[(vorschau.index >= a) & (vorschau.index < b)]
-        if a < prognose_ab or t.empty:
+        if a in stunde.index or t.empty:          # dafuer gab es schon einen festen Preis
             continue
         v = tage.setdefault(str(heute.date() + dt.timedelta(days=k)), {"v": {}})["v"]
         if v.get(str(k), {}).get("a") != "e":
@@ -316,19 +296,21 @@ def main():
     von = (heute - pd.DateOffset(months=MONATE_TRAINING)).date()
     t0 = time.time()
     with ThreadPoolExecutor(2) as pool:
-        p, w = pool.submit(lade_preise, von, (heute + pd.DateOffset(days=1)).date()), pool.submit(lade_wetter, von, ende.date())
+        p, w = pool.submit(lade_preise, von, jetzt), pool.submit(lade_wetter, von, ende.date())
         preise, wetter = p.result(), w.result()
     print(f"geladen in {time.time() - t0:.0f} s")
 
+    raster = pd.date_range(heute.tz_convert("UTC"), ende.tz_convert("UTC"), freq="15min", inclusive="left")
+    bekannt = feste_preise(preise, raster)
+    preise = preise[~preise.index.isin(raster[bekannt.isna()])]
+    # Erste Zeit ohne Boersenpreis. Danach kann ein Tag mit festen Preisen kommen, wenn die Quellen einen ausgelassen haben.
+    ab = min(raster[bekannt.isna()][0], preise.index[-1] + pd.Timedelta(minutes=15))
+
     stunde = preise.resample("1h").mean().dropna()
     X, y = lerndaten(stunde, wetter)
-
-    raster = pd.date_range(heute.tz_convert("UTC"), ende.tz_convert("UTC"), freq="15min", inclusive="left")
-    ab = preise.index[-1] + pd.Timedelta(minutes=15)
     st = pd.date_range(raster[0], raster[-1], freq="1h")
     V = sage_voraus(X, y, stunde, wetter, st, ab)
     P = V.reindex(raster, method="ffill")
-    bekannt = preise.reindex(raster)
     P = P.where(bekannt.isna(), pd.DataFrame({k: bekannt for k in "mlh"}))
     if P.isna().any().any():
         raise SystemExit("Luecken in den Preisen, daten/preise.json bleibt unveraendert")
@@ -337,7 +319,7 @@ def main():
     wst = wetter.reindex(st).ffill()
     ZIEL.write_text(json.dumps({
         "stand": int(jetzt.timestamp()), "start": int(raster[0].timestamp()), "schritt": 900,
-        "prognoseAb": int(min(ab, raster[-1] + pd.Timedelta(minutes=15)).timestamp()),
+        "prognoseAb": int(ab.timestamp()),
         "boerse": r(P.m), "tief": r(P.l), "hoch": r(P.h),
         "temp": {o: [round(float(x), 1) for x in wst[(o, "temperature")]] for o in ORTE},
         "wind": [round(float(x), 1) for x in wst.xs("wind_speed", axis=1, level=1).mean(axis=1)],

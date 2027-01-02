@@ -3,72 +3,65 @@
 GitHub startet geplante Laeufe oft erst 40 bis 60 Minuten spaeter und laesst manche ganz aus. Der Zeitplan fragt deshalb
 haeufig nach, und dieses Skript entscheidet nach deutscher Uhrzeit. Gerechnet wird, wenn
   1. seit dem letzten Rechenstand eine der Uhrzeiten in LAEUFE vergangen ist oder
-  2. nach dem ersten Mittagslauf die Boersenpreise fuer morgen noch fehlen und SMARD sie jetzt hat.
-Mit --warten 45 wartet das Skript auf den naechsten Termin, wenn er hoechstens 45 Minuten entfernt ist. So startet der
-Lauf puenktlich, obwohl GitHub nur etwa alle 40 bis 60 Minuten nachfragt.
-Ausgabe fuer GitHub Actions:  faellig=ja  oder  faellig=nein
+  2. Boersenpreise fehlen, die es schon geben muesste, und eine der beiden Quellen sie jetzt hat (boerse.py):
+     die fuer heute zu jeder Uhrzeit, die fuer morgen ab 13 Uhr.
+Mit --warten 60 bleibt das Skript bis zu 60 Minuten dran, wenn in dieser Zeit ein Termin kommt oder solange Preise fehlen.
+Nach fehlenden Preisen fragt es alle 5 Minuten. So startet der Lauf puenktlich oder sobald die Preise da sind.
+Ausgabe fuer GitHub Actions:  faellig=ja  oder  faellig=nein,  dazu  preise=  mit den gefundenen Preisen
 """
-import datetime as dt, json, os, pathlib, sys, time, urllib.request
-from zoneinfo import ZoneInfo
+import datetime as dt, json, os, pathlib, sys, time
+import boerse
+from boerse import EIN_TAG, ORT, PREISE_AB, faellige_tage, um
 
-ORT = ZoneInfo("Europe/Berlin")
 LAEUFE = ("04:00", "13:30", "14:30")
-NACHHOLEN_AB = "13:30"
-SMARD = "https://www.smard.de/app/chart_data/4169/DE-LU/"
+PAUSE = 300
 DATEN = pathlib.Path(__file__).resolve().parent.parent / "daten" / "preise.json"
 
 
-def um(tag, zeit):
-    return dt.datetime.combine(tag, dt.time.fromisoformat(zeit), ORT)
-
-
 def letzter_termin(jetzt):
-    return max(z for n in (0, 1) for l in LAEUFE if (z := um(jetzt.date() - dt.timedelta(days=n), l)).timestamp() <= jetzt.timestamp())
+    return max(z for n in (0, 1) for l in LAEUFE if (z := um(jetzt.date() - n * EIN_TAG, l)).timestamp() <= jetzt.timestamp())
 
 
 def bis_termin(jetzt):
-    """Sekunden bis zum naechsten Termin"""
-    return min(s for n in (0, 1) for l in LAEUFE if (s := um(jetzt.date() + dt.timedelta(days=n), l).timestamp() - jetzt.timestamp()) > 0)
+    """Sekunden bis zum naechsten Lauf oder bis die Preise fuer morgen zu erwarten sind"""
+    return min(s for n in (0, 1) for l in (*LAEUFE, PREISE_AB) if (s := um(jetzt.date() + n * EIN_TAG, l).timestamp() - jetzt.timestamp()) > 0)
 
 
-def morgen_fehlt(jetzt, prognose_ab):
-    return prognose_ab <= um(jetzt.date() + dt.timedelta(days=1), "00:00").timestamp()
+def fehlende_tage(jetzt, d):
+    def fest(tag):
+        i = round((um(tag).timestamp() - d["start"]) / d["schritt"])
+        return 0 <= i < len(d["tief"]) and d["tief"][i] == d["hoch"][i]      # bei einer Prognose liegen sie auseinander
+    return [t for t in faellige_tage(jetzt) if not fest(t)]
 
 
-def smard_hat_morgen(jetzt):
-    def hole(datei):
-        with urllib.request.urlopen(urllib.request.Request(SMARD + datei, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
-            return json.load(r)
-    ab, bis = (um(jetzt.date() + dt.timedelta(days=n), "00:00").timestamp() * 1000 for n in (1, 2))
-    for woche in hole("index_quarterhour.json")["timestamps"][-2:]:
-        if any(wert is not None and ab <= t < bis for t, wert in hole(f"4169_DE-LU_quarterhour_{woche}.json")["series"]):
-            return True
-    return False
-
-
-def grund(jetzt, stand, prognose_ab, hat_morgen=smard_hat_morgen):
+def grund(jetzt, d, suche=boerse.suche):
+    """Warum jetzt gerechnet werden soll, und die dabei gefundenen Preise"""
     termin = letzter_termin(jetzt)
-    if stand < termin.timestamp():
-        return f"Lauf von {termin:%H:%M} Uhr steht aus"
-    if jetzt.timestamp() >= um(jetzt.date(), NACHHOLEN_AB).timestamp() and morgen_fehlt(jetzt, prognose_ab):
-        try:
-            if hat_morgen(jetzt):
-                return "Boersenpreise fuer morgen sind da"
-        except Exception as fehler:
-            print("SMARD nicht erreichbar:", fehler)
-    return None
+    if d["stand"] < termin.timestamp():
+        return f"Lauf von {termin:%H:%M} Uhr steht aus", {}
+    for tag in fehlende_tage(jetzt, d):
+        name, punkte = suche(tag)
+        print(f"{jetzt:%H:%M} Uhr: Boersenpreise fuer {tag} fehlen,", f"{name} hat sie jetzt" if name else "keine Quelle liefert sie", flush=True)
+        if name:
+            return f"Boersenpreise fuer {tag} sind da", punkte
+    return None, {}
+
+
+def warte_auf_grund(d, sekunden, uhr=lambda: dt.datetime.now(ORT), schlafe=time.sleep, suche=boerse.suche):
+    ende = uhr().timestamp() + sekunden
+    while True:
+        jetzt = uhr()
+        g, punkte = grund(jetzt, d, suche)
+        pause = min(bis_termin(jetzt) + 1, PAUSE if fehlende_tage(jetzt, d) else 86400)
+        if g or uhr().timestamp() + pause > ende:
+            return g, punkte
+        print(f"{jetzt:%H:%M} Uhr: warte {pause / 60:.0f} Minuten", flush=True)
+        schlafe(pause)
 
 
 if __name__ == "__main__":
-    d, jetzt = json.loads(DATEN.read_text()), dt.datetime.now(ORT)
-    g = grund(jetzt, d["stand"], d["prognoseAb"])
-    grenze = int(sys.argv[sys.argv.index("--warten") + 1]) * 60 if "--warten" in sys.argv else 0
-    if not g and (rest := bis_termin(jetzt)) <= grenze:
-        print(f"Warte {rest / 60:.0f} Minuten auf den naechsten Termin", flush=True)
-        time.sleep(rest + 1)
-        jetzt = dt.datetime.now(ORT)
-        g = grund(jetzt, d["stand"], d["prognoseAb"])
-    print(f"{jetzt:%d.%m.%Y %H:%M} Uhr:", g or "nichts zu tun")
+    g, punkte = warte_auf_grund(json.loads(DATEN.read_text()), int(sys.argv[sys.argv.index("--warten") + 1]) * 60 if "--warten" in sys.argv else 0)
+    print(f"{dt.datetime.now(ORT):%d.%m.%Y %H:%M} Uhr:", g or "nichts zu tun")
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-            f.write(f"faellig={'ja' if g else 'nein'}\n")
+            f.write(f"faellig={'ja' if g else 'nein'}\npreise={json.dumps(punkte)}\n")

@@ -19,7 +19,7 @@ export const impressum = (b) => `<section class="kopf"><h1>Impressum</h1></secti
   <h2>Worum es geht</h2><p>Der Strom-Berater ist ein privates, kostenloses Projekt ohne Werbung. Er gehört zu keinem Stromanbieter und keinem Netzbetreiber.</p>
   <h2>Ohne Gewähr</h2><p>Die Prognosen sind Schätzungen und können deutlich danebenliegen. Auch bei Steuern, Umlagen und Netzentgelten sind Fehler möglich. Verbindlich sind dein Stromvertrag und das Preisblatt deines Netzbetreibers.</p>
   <h2>Quellen und Lizenzen</h2><ul>
-  <li>Börsenpreise und Marktdaten: Bundesnetzagentur | ${link("https://www.smard.de", "SMARD.de")}, Lizenz ${link("https://creativecommons.org/licenses/by/4.0/deed.de", "CC BY 4.0")}. Die App rechnet daraus Endpreise und Prognosen.</li>
+  <li>Börsenpreise und Marktdaten: Bundesnetzagentur | ${link("https://www.smard.de", "SMARD.de")}, Lizenz ${link("https://creativecommons.org/licenses/by/4.0/deed.de", "CC BY 4.0")}, zum Teil abgerufen über ${link("https://www.energy-charts.info", "Energy-Charts.info")} des Fraunhofer ISE. Die App rechnet daraus Endpreise und Prognosen.</li>
   <li>Wetter: ${link("https://www.dwd.de", "Deutscher Wetterdienst")} über ${link("https://brightsky.dev", "Bright Sky")}. Die App bildet daraus Mittelwerte.</li>
   <li>Frühere Wettervorhersagen für den Rückblick: ${link("https://open-meteo.com", "Open-Meteo.com")}, Lizenz ${link("https://creativecommons.org/licenses/by/4.0/deed.de", "CC BY 4.0")}</li>
   <li>Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der offenen Sammlung ${link("https://github.com/MaStr/dynamic_energy_fees", "dynamic_energy_fees")}, ${link("https://github.com/yhkhkj57n2-bit/Strom-Berater/blob/main/LIZENZEN.md", "MIT-Lizenz")}</li>

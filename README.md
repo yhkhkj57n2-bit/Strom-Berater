@@ -28,10 +28,11 @@ In Worten heißt das: bis 0 ct kostenlos, bis 12,5 ct sehr günstig, bis 25 ct g
 | `farben.js` | Feste Farbskala für den Endpreis |
 | `sw.js` | Letzter Stand ohne Internet |
 | `werkzeuge/prognose.py` | Holt Preise und Wetter, rechnet die Prognose |
+| `werkzeuge/boerse.py` | Holt die Börsenpreise aus zwei Quellen. Es gilt die, die einen Tag zuerst hat |
 | `werkzeuge/gebiete.py` | Wetterpunkte für die Sonnenvorhersage je zweistelligem Postleitzahlgebiet |
 | `daten/` | Aktuelle Preise und Archiv der Prognosen |
 | `.github/workflows/aktualisieren.yml` | Rechnet um 4:00, 13:30 und 14:30 Uhr neu und liefert die App aus |
-| `werkzeuge/faellig.py` | Prüft, ob ein Rechenlauf fällig ist, und holt fehlende Börsenpreise nach |
+| `werkzeuge/faellig.py` | Prüft, ob ein Rechenlauf fällig ist oder fehlende Börsenpreise jetzt da sind |
 
 ### Impressum
 
@@ -45,11 +46,11 @@ Der Abgleich braucht eine Firebase Realtime Database (kostenloser Tarif, Standor
 
 Einmal im Jahr, wenn im Dezember die endgültigen Preisblätter erschienen sind, und noch einmal, wenn vorläufige Werte ersetzt wurden. Die Schritte stehen am Anfang von `werkzeuge/netzbetreiber.py`. Das Skript prüft jeden Wert gegen die Regeln der Bundesnetzagentur und schreibt bei einem Fehler nichts.
 
-Tests: `npm test` für die Rechnungen, `python3 -m unittest discover -s tests` für den Zeitplan, `npm run test:browser` für die Bedienung (braucht Playwright).
+Tests: `npm test` für die Rechnungen, `python3 -m unittest discover -s tests` für Zeitplan und Abruf der Preise, `npm run test:browser` für die Bedienung (braucht Playwright).
 
 ## Quellen
 
-- Börsenpreise: Bundesnetzagentur | SMARD.de, CC BY 4.0, ersatzweise über energy-charts.info
+- Börsenpreise: Bundesnetzagentur | SMARD.de, CC BY 4.0, abgerufen bei SMARD und bei [Energy-Charts](https://www.energy-charts.info) (Fraunhofer ISE), das dieselben Preise unter derselben Lizenz weitergibt
 - Wetter: Deutscher Wetterdienst über Bright Sky
 - Frühere Wettervorhersagen für den Rückblick: Open-Meteo.com, CC BY 4.0, kostenlos nur für nicht kommerzielle Nutzung
 - Netzentgelte: Preisblätter der Netzbetreiber, zum großen Teil aus der Sammlung [dynamic_energy_fees](https://github.com/MaStr/dynamic_energy_fees) (MIT-Lizenz), der Rest selbst übernommen (`werkzeuge/netzbetreiber_eigene.json`). Lizenztext in `LIZENZEN.md`

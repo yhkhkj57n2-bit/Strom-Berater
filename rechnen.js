@@ -34,8 +34,9 @@ export function ortszeit(sek) {
   return { t: sek, tag, jahr: +p.year, monat: +p.month, h: +p.hour, min: +p.hour * 60 + +p.minute, wt: new Date(tag + "T12:00:00Z").getUTCDay() };
 }
 
+// Ein fester Börsenpreis hat keine Spanne. Eine Prognose hat immer eine, auch wenn die Quellen einen Tag zwischen festen Preisen ausgelassen haben.
 export function raster(daten) {
-  return daten.boerse.map((_, i) => ({ i, ...ortszeit(daten.start + i * daten.schritt), prognose: daten.start + i * daten.schritt >= daten.prognoseAb }));
+  return daten.boerse.map((_, i) => ({ i, ...ortszeit(daten.start + i * daten.schritt), prognose: daten.tief[i] < daten.hoch[i] }));
 }
 
 // Netzentgelte aus der Liste, einmal in die Form der eigenen Angaben gebracht: LISTE[id][jahr]

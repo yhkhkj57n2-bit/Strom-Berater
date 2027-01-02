@@ -99,6 +99,10 @@ test("Mehrere Fahrten in einem Satz", () => {
   assert.deepEqual(v("am 27.12. um 9 Uhr 1.000 km").fahrten, [{ km: 1000, tag: "2026-12-27", zeit: "09:00" }]);
   assert.deepEqual(v("200 km hin und zurück").fahrten, [{ km: 200 }]); assert.deepEqual(v("hallo"), { fahrten: [] });
 });
+test("Ein ausgelassener Tag zwischen festen Preisen ist Prognose, der Tag danach nicht", () => {
+  const boerse = Array(288).fill(10), d = { start: D.start, schritt: 900, prognoseAb: D.start, boerse, tief: boerse.map((x, i) => (i < 96 || i >= 192 ? x - 3 : x)), hoch: boerse.map((x, i) => (i < 96 || i >= 192 ? x + 3 : x)) };
+  assert.deepEqual([0, 95, 96, 191, 192].map((i) => R.raster(d)[i].prognose), [true, true, false, false, true]);
+});
 test("Datendatei vollständig", () => {
   assert.equal(D.boerse.length % 96, 0); assert.ok(D.boerse.every((x, i) => Number.isFinite(x) && D.tief[i] <= x && x <= D.hoch[i]));
   assert.ok(D.temp.mitte.length * 4 >= D.boerse.length);
